@@ -1,0 +1,210 @@
+"""Turns the sheet's depot runs into trips on the BKK services that run the sheet's timetable variant."""
+
+import logging
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from depot_trips_gtfs.bkv.sheet import Chain, DepotSheet, SheetRow
+from depot_trips_gtfs.gtfs import TramFeed, Trip
+from depot_trips_gtfs.paths import PathFinder, TramNetwork, UnknownStopError
+
+logger = logging.getLogger(__name__)
+
+# A vehicle's regular trip and its depot run meet within this layover.
+LAYOVER_SECONDS = 20 * 60
+SERVICE_ID_PREFIX = r"[A-Z]\d{5}"
+
+
+@dataclass(frozen=True)
+class RunTrip:
+    """One sheet row on one service: its whole path and times, and which part passengers may use."""
+
+    trip_id: str
+    row: SheetRow
+    stop_ids: tuple[str, ...]
+    times: tuple[int, ...]
+    published_from: int | None
+    published_to: int | None
+
+    @property
+    def published(self) -> bool:
+        return self.published_from is not None
+
+    @property
+    def published_part(self) -> slice:
+        """The stops and times passengers may use, for a published trip."""
+        if self.published_from is None or self.published_to is None:
+            raise ValueError(f"{self.trip_id} isn't published")
+
+        return slice(self.published_from, self.published_to + 1)
+
+
+@dataclass(frozen=True)
+class RegularTripLink:
+    """The vehicle's regular trip just before a pull-in or just after a pull-out."""
+
+    trip_id: str
+    stop_id: str
+    scheduled_seconds: int
+    same_vehicle_number: bool
+
+
+@dataclass
+class ChainOnService:
+    service_id: str
+    chain: Chain
+    link: RegularTripLink | None
+    trips: list[RunTrip] = field(default_factory=list)
+
+
+def chains_on_services(
+    sheet: DepotSheet, feed: TramFeed, network: TramNetwork, finder: PathFinder
+) -> list[ChainOnService]:
+    trips_by_line = defaultdict(list)
+    for trip in feed.trips.values():
+        block = trip.block_parts
+        if block is not None and trip.trip_id in feed.trip_stops:
+            trips_by_line[(trip.service_id, block[1])].append(trip)
+
+    services_by_route_variant = _services_by_route_variant(sheet, trips_by_line)
+    depot_gates = set(network.depot_stop_ids.values())
+
+    instances = []
+    for chain in sheet.chains_with_passengers:
+        variant = chain.rows[0].variant
+        services = services_by_route_variant.get((chain.route_id, variant), [])
+        if not services:
+            continue
+
+        rows = chain.rows_for_predictions
+        resolved = []
+        for row in rows:
+            try:
+                resolution = finder.resolve(
+                    row.from_code, row.from_name, row.to_code, row.to_name, row.end_seconds - row.start_seconds
+                )
+            except UnknownStopError as error:
+                logger.warning("Leaving out %s %s → %s: %s", row.route_id, row.from_name, row.to_name, error)
+                resolved.append(None)
+                continue
+
+            resolved.append(resolution.stop_ids)
+
+        for service_id in services:
+            link = _link(chain, trips_by_line.get((service_id, chain.route_id), []), feed, network)
+            instance = ChainOnService(service_id, chain, link)
+            for row, stop_ids in zip(rows, resolved, strict=True):
+                if stop_ids is None:
+                    continue
+
+                times = _interpolated_times(stop_ids, row.start_seconds, row.end_seconds, network)
+                published_from, published_to = (
+                    _published_range(stop_ids, depot_gates) if row.carries_passengers else (None, None)
+                )
+                instance.trips.append(
+                    RunTrip(_trip_id(service_id, row), row, stop_ids, times, published_from, published_to)
+                )
+
+            instances.append(instance)
+
+    _log_variants_without_services(sheet, services_by_route_variant)
+
+    return instances
+
+
+def _services_by_route_variant(sheet: DepotSheet, trips_by_line: dict) -> dict[tuple[str, str], list[str]]:
+    """The services of each route's blocks whose service_id carries the sheet's timetable variant (MR típ + Nap-típ)."""
+    wanted = {(row.route_id, row.variant) for row in sheet.rows}
+    services = defaultdict(set)
+    for (service_id, line), _ in trips_by_line.items():
+        for route_id, variant in wanted:
+            if line == route_id and re.match(SERVICE_ID_PREFIX + re.escape(variant), service_id):
+                services[(route_id, variant)].add(service_id)
+
+    return {key: sorted(service_ids) for key, service_ids in services.items()}
+
+
+def _log_variants_without_services(sheet: DepotSheet, services_by_route_variant: dict) -> None:
+    missing = sorted({(row.route_id, row.variant) for row in sheet.rows} - set(services_by_route_variant))
+    for route_id, variant in missing:
+        logger.warning(
+            "No service of line %s runs the sheet's variant %s; its depot runs are left out", route_id, variant
+        )
+
+
+def _link(chain: Chain, line_trips: list[Trip], feed: TramFeed, network: TramNetwork) -> RegularTripLink | None:
+    """The regular trip a pull-out leads into, or a pull-in follows: the same Forg. szám's if it meets the run,
+    else any of the line's trips that does."""
+    if chain.activity == "GF":
+        meeting_name, meeting_seconds = chain.rows[-1].to_name, chain.rows[-1].end_seconds
+    else:
+        meeting_name, meeting_seconds = chain.rows[0].from_name, chain.rows[0].start_seconds
+
+    def meets(trip: Trip) -> tuple[int, str, int] | None:
+        trip_stops = feed.trip_stops[trip.trip_id]
+        if chain.activity == "GF":
+            stop_id, seconds = trip_stops.stop_ids[0], trip_stops.departures[0]
+            wait = seconds - meeting_seconds
+        else:
+            stop_id, seconds = trip_stops.stop_ids[-1], trip_stops.arrivals[-1]
+            wait = meeting_seconds - seconds
+
+        if network.stops[stop_id].name != meeting_name or not 0 <= wait <= LAYOVER_SECONDS:
+            return None
+
+        return wait, stop_id, seconds
+
+    for same_vehicle_number in (True, False):
+        candidates = []
+        for trip in line_trips:
+            block = trip.block_parts
+            if same_vehicle_number and (block is None or block[2] != chain.vehicle_number):
+                continue
+
+            meeting = meets(trip)
+            if meeting is not None:
+                candidates.append((meeting, trip))
+
+        if candidates:
+            (_, stop_id, seconds), trip = min(candidates, key=lambda candidate: candidate[0][0])
+
+            return RegularTripLink(trip.trip_id, stop_id, seconds, same_vehicle_number)
+
+    return None
+
+
+def _interpolated_times(stop_ids: tuple[str, ...], start: int, end: int, network: TramNetwork) -> tuple[int, ...]:
+    """Times at each stop between the run's start and end, in proportion to the trams' running times."""
+    hop_seconds = [network.hop_seconds(a, b) for a, b in zip(stop_ids, stop_ids[1:], strict=False)]
+    total = sum(hop_seconds)
+    times = [start]
+    elapsed = 0.0
+    for seconds in hop_seconds:
+        elapsed += seconds
+        times.append(start + round((end - start) * elapsed / total) if total else start)
+
+    times[-1] = end
+
+    return tuple(times)
+
+
+def _published_range(stop_ids: tuple[str, ...], depot_gates: set[str]) -> tuple[int | None, int | None]:
+    """The stops passengers may use: without a depot gate at either end. None when fewer than two remain."""
+    first, last = 0, len(stop_ids) - 1
+    if stop_ids[first] in depot_gates:
+        first += 1
+    if stop_ids[last] in depot_gates:
+        last -= 1
+
+    if last - first < 1:
+        return None, None
+
+    return first, last
+
+
+def _trip_id(service_id: str, row: SheetRow) -> str:
+    hours, minutes = divmod(row.start_seconds // 60, 60)
+    kind = "" if row.carries_passengers else "_N"
+
+    return f"{service_id}_{row.activity}_{row.route_id}_{row.vehicle_number}_{hours:02}{minutes:02}{kind}"
