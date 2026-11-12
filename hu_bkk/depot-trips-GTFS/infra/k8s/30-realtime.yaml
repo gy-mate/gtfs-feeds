@@ -1,0 +1,59 @@
+# The hu_bkv_depot-trips TripUpdates, remade every 10 s from BKK's realtime feeds. One replica: each makes its own
+# feed, so more would only multiply the requests to BKK.
+apiVersion: v1
+kind: Service
+metadata:
+  name: depot-trips-gtfs-realtime
+  namespace: depot-trips-gtfs
+spec:
+  selector:
+    app: depot-trips-gtfs-realtime
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: depot-trips-gtfs-realtime
+  namespace: depot-trips-gtfs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: depot-trips-gtfs-realtime
+  template:
+    metadata:
+      labels:
+        app: depot-trips-gtfs-realtime
+    spec:
+      containers:
+        - name: realtime
+          image: ${IMAGE}
+          command: ["depot-trips-gtfs", "BKV", "realtime", "--port", "8000"]
+          envFrom:
+            - secretRef:
+                name: depot-trips-gtfs
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 512Mi

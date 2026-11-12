@@ -1,10 +1,16 @@
 # GTFS Feeds
 
-This repository contains the following GTFS Schedule feeds maintained by me.
+This repository contains the following GTFS Schedule and Realtime feeds maintained by me.
 
 ## List
 
 ### Hungary
+
+#### BKV tram depot trips
+
+[`hu_bkk/depot-trips-GTFS`](hu_bkk/depot-trips-GTFS): `gtfs_hu_bkv_depot-trips`, the passenger-carrying pull-outs and
+pull-ins BKK's feeds leave out, as GTFS Schedule and Realtime TripUpdates feeds. Unlike the others, they are built
+automatically based on BKK's feeds and BKV's depot run plans. See [its README](hu_bkk/depot-trips-GTFS/README.md) for further info.
 
 #### Funicular
 
@@ -35,7 +41,10 @@ Many thanks to the team of [menetrend.app](https://menetrend.app) for helping to
 ## Deployment
 
 On pushes to `main`, all changed feeds are zipped and uploaded to my public [AWS S3 bucket](s3://gtfs-gy-mate/).
-See their HTTPS permalinks at [gy-mate.hu/gtfs](https://gy-mate.hu/gtfs).
+`hu_bkk/depot-trips-GTFS` runs on its own Kubernetes cluster: it automatically rebuilds its feed every hour and its
+TripUpdates every 10 seconds.
+
+See the feeds' HTTPS permalinks at [gy-mate.hu/gtfs](https://gy-mate.hu/gtfs).
 
 ## License
 
