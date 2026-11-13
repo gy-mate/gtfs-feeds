@@ -44,7 +44,11 @@ def test_pull_in_takes_the_last_regular_trips_delay_less_the_layover():
     now = MIDNIGHT + 20 * 3600 + 45 * 60
     arriving_ten_minutes_late = MIDNIGHT + 20 * 3600 + 61 * 60
 
-    update = only_update(Predictor([PULL_IN], "Europe/Budapest").trip_updates(feeds(vehicle, {"REGULAR": arriving_ten_minutes_late}), now))
+    update = only_update(
+        Predictor([PULL_IN], "Europe/Budapest").trip_updates(
+            feeds(vehicle, {"REGULAR": arriving_ten_minutes_late}), now
+        )
+    )
 
     assert update.delay == 6 * 60
     assert [stop.stop_id for stop in update.stop_time_update] == ["A", "B"]
@@ -102,7 +106,9 @@ def test_layover_between_trips_absorbs_the_delay():
     now = MIDNIGHT + 20 * 3600 + 45 * 60
     arriving_ten_minutes_late = MIDNIGHT + 20 * 3600 + 61 * 60
 
-    message = Predictor([chain], "Europe/Budapest").trip_updates(feeds(vehicle, {"REGULAR": arriving_ten_minutes_late}), now)
+    message = Predictor([chain], "Europe/Budapest").trip_updates(
+        feeds(vehicle, {"REGULAR": arriving_ten_minutes_late}), now
+    )
 
     delays = {entity.trip_update.trip.trip_id: entity.trip_update.delay for entity in message.entity}
     assert delays == {"DEPOT": 6 * 60, "SECOND": 2 * 60}

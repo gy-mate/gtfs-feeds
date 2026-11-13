@@ -55,7 +55,7 @@ def build(gtfs_path: Path, sheet_path: Path, out_dir: Path) -> BuildResult:
 
     network = TramNetwork(feed, depot_stops.stop_ids_by_code, depot_stops.new_stops, depot_stops.track_joins_by_stop_id)
     finder = PathFinder(network, load_overrides(PATHS_FILE))
-    instances = chains_on_services(sheet, feed, network, finder)
+    instances = chains_on_services(sheet, feed, network, finder, depot_stops.publishing_rules)
 
     published = [(instance, trip) for instance in instances for trip in instance.trips if trip.published]
     sequences = [_published_stop_ids(trip) for _, trip in published]

@@ -5,7 +5,8 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from depot_trips_gtfs.bkv.sheet import Chain, DepotSheet, SheetRow
+from depot_trips_gtfs.bkv.depots import PublishingRules
+from depot_trips_gtfs.bkv.sheet import Activity, Chain, DepotSheet, SheetRow
 from depot_trips_gtfs.gtfs import TramFeed, Trip
 from depot_trips_gtfs.paths import PathFinder, TramNetwork, UnknownStopError
 
@@ -59,7 +60,11 @@ class ChainOnService:
 
 
 def chains_on_services(
-    sheet: DepotSheet, feed: TramFeed, network: TramNetwork, finder: PathFinder
+    sheet: DepotSheet,
+    feed: TramFeed,
+    network: TramNetwork,
+    finder: PathFinder,
+    rules: PublishingRules,
 ) -> list[ChainOnService]:
     trips_by_line = defaultdict(list)
     for trip in feed.trips.values():
@@ -68,7 +73,6 @@ def chains_on_services(
             trips_by_line[(trip.service_id, block[1])].append(trip)
 
     services_by_route_variant = _services_by_route_variant(sheet, trips_by_line)
-    depot_gates = set(network.depot_stop_ids.values())
 
     instances = []
     for chain in sheet.chains_with_passengers:
@@ -100,7 +104,7 @@ def chains_on_services(
 
                 times = _interpolated_times(stop_ids, row.start_seconds, row.end_seconds, network)
                 published_from, published_to = (
-                    _published_range(stop_ids, depot_gates) if row.carries_passengers else (None, None)
+                    _published_range(stop_ids, row.activity, rules) if row.carries_passengers else (None, None)
                 )
                 instance.trips.append(
                     RunTrip(_trip_id(service_id, row), row, stop_ids, times, published_from, published_to)
@@ -189,12 +193,26 @@ def _interpolated_times(stop_ids: tuple[str, ...], start: int, end: int, network
     return tuple(times)
 
 
-def _published_range(stop_ids: tuple[str, ...], depot_gates: set[str]) -> tuple[int | None, int | None]:
-    """The stops passengers may use: without a depot gate at either end. None when fewer than two remain."""
+def _published_range(
+    stop_ids: tuple[str, ...], activity: Activity, rules: PublishingRules
+) -> tuple[int | None, int | None]:
+    """The stops passengers may use. A pull-out starts after the last non-public stop it passes, a pull-in ends before
+    the first; neither starts or ends at a closed depot gate, unless the gate lets this pull-in's passengers off.
+    None when fewer than two stops remain."""
     first, last = 0, len(stop_ids) - 1
-    if stop_ids[first] in depot_gates:
+    non_public = [index for index, stop_id in enumerate(stop_ids) if stop_id in rules.non_public_stops]
+    if non_public and activity == "GF":
+        first = non_public[-1] + 1
+    elif non_public:
+        last = non_public[0] - 1
+
+    if first <= last and stop_ids[first] in rules.closed_gates:
         first += 1
-    if stop_ids[last] in depot_gates:
+
+    alights_at_gate = (
+        activity == "FG" and last > first and rules.pull_in_alights_at_gate(stop_ids[last], stop_ids[last - 1])
+    )
+    if first <= last and stop_ids[last] in rules.closed_gates and not alights_at_gate:
         last -= 1
 
     if last - first < 1:

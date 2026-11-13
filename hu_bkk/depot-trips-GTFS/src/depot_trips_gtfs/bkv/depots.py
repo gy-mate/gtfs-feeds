@@ -23,33 +23,77 @@ class GateStop:
 
 @dataclass(frozen=True)
 class Depot:
-    """`track_joins` are the stops the depot's tracks lead to; when empty, the nearest stops are assumed."""
+    """`track_joins` are the stops the depot's tracks lead to; when empty, the nearest stops are assumed.
+    Passengers can't get on or off at most depot gates; `passengers_use_gate` marks the ones where they can, and
+    `pull_ins_alight_at_gate_from` the stops from which pull-ins let passengers off at the gate."""
 
     name: str
     gate: GateStop | None = None
     osm_node_id: int | None = None
     track_joins: tuple[str, ...] = ()
+    passengers_use_gate: bool = False
+    pull_ins_alight_at_gate_from: tuple[str, ...] = ()
 
 
 # Keyed by the sheet's depot code. A depot either has a gate stop in BKK's feed, or an OSM node whose ref:bkk becomes
 # its stop_id.
 DEPOTS = {
-    "003107": Depot("Budafok kocsiszín", gate=GateStop("091799", "Budafok kocsiszín", 47.440398, 19.036339)),
-    "003108": Depot(
-        "Kelenföld kocsiszín", gate=GateStop("009639", "Kelenföld kocsiszín (Csóka kapu)", 47.470139, 19.027137)
+    "003107": Depot(
+        "Budafok kocsiszín",
+        gate=GateStop("091799", "Budafok kocsiszín", 47.440398, 19.036339),
+        track_joins=("F02031", "F02029", "F01905", "F01903", "F01902", "F01904", "008802"),
+        # Pull-ins from the south, via Savoya Park or Budafoki elágazás, let passengers off at the gate.
+        pull_ins_alight_at_gate_from=("008802", "F01902", "F01903", "F01904", "F01905"),
     ),
-    "003109": Depot("Szépilona kocsiszín", osm_node_id=647103844),
-    "003110": Depot("Zugló kocsiszín", osm_node_id=1356382131),
-    "003111": Depot("Baross kocsiszín", gate=GateStop("047875", "Orczy tér (Baross kocsiszín)", 47.489544, 19.090388)),
+    "003108": Depot(
+        "Kelenföld kocsiszín",
+        gate=GateStop("009639", "Kelenföld kocsiszín (Csóka kapu)", 47.470139, 19.027137),
+        track_joins=("F02038", "F02039", "F02040", "F02042"),
+    ),
+    "003109": Depot("Szépilona kocsiszín", osm_node_id=647103844, track_joins=("008731", "F00167", "008003")),
+    "003110": Depot("Zugló kocsiszín", osm_node_id=1356382131, track_joins=("F02832", "F02831", "F02814", "F02967")),
+    "003111": Depot(
+        "Baross kocsiszín",
+        gate=GateStop("047875", "Orczy tér (Baross kocsiszín)", 47.489544, 19.090388),
+        # Its tracks lead out onto Orczy tér and, along Dobozi utca, to Teleki László tér.
+        track_joins=("044301", "F01219", "F01220", "050135", "F01330"),
+        passengers_use_gate=True,
+    ),
     "003112": Depot(
         "Angyalföld kocsiszín",
         gate=GateStop("009646", "Angyalföld kocsiszín (Pozsonyi kapu)", 47.551014, 19.091714),
+        track_joins=("091816", "091817", "F00822", "F00823"),
     ),
-    "003113": Depot("Száva kocsiszín", gate=GateStop("044127", "Száva kocsiszín", 47.466395, 19.123091)),
-    "003114": Depot("Hungária kocsiszín", osm_node_id=1103805367),
-    "003115": Depot("Ferencváros kocsiszín", osm_node_id=11774461000),
+    "003113": Depot(
+        "Száva kocsiszín",
+        gate=GateStop("044127", "Száva kocsiszín", 47.466395, 19.123091),
+        track_joins=("F01461", "F03930"),
+    ),
+    "003114": Depot(
+        "Hungária kocsiszín",
+        osm_node_id=1103805367,
+        track_joins=("008262", "F01271", "F01275", "F01278", "F01279"),
+    ),
+    "003115": Depot("Ferencváros kocsiszín", osm_node_id=11774461000, track_joins=("F01502", "F01503")),
 }
 DEPOT_CODE_PREFIX = "0031"
+
+# Stops passengers of no depot run may use. A pull-out passing one is published from the stop after it, a pull-in
+# up to the stop before it.
+NON_PUBLIC_STOP_IDS = frozenset({"050135"})  # Teleki László tér (Dobozi utca), on the 37A's turning tracks
+
+
+@dataclass(frozen=True)
+class PublishingRules:
+    """Which stops of a run passengers may use: never the closed depot gates, except where a pull-in arrives from one
+    of the gate's `pull_in_openings`, and never the non-public stops."""
+
+    closed_gates: frozenset[str]
+    pull_in_openings: dict[str, frozenset[str]]
+    non_public_stops: frozenset[str]
+
+    def pull_in_alights_at_gate(self, gate: str, previous_stop: str) -> bool:
+        return previous_stop in self.pull_in_openings.get(gate, frozenset())
 
 
 @dataclass(frozen=True)
@@ -58,6 +102,7 @@ class DepotStops:
     new_stops: list[Stop]
     new_stop_wheelchair_boarding: dict[str, str]
     track_joins_by_stop_id: dict[str, tuple[str, ...]]
+    publishing_rules: PublishingRules
 
 
 def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> DepotStops:
@@ -89,7 +134,19 @@ def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> Depot
         new_stops.append(Stop(stop_id, tags.get("name", depot.name), float(node["lat"]), float(node["lon"])))
         wheelchair_boarding[stop_id] = WHEELCHAIR_BOARDING.get(tags.get("wheelchair", ""), "")
 
-    return DepotStops(stop_ids_by_code, new_stops, wheelchair_boarding, track_joins_by_stop_id)
+    publishing_rules = PublishingRules(
+        closed_gates=frozenset(
+            stop_ids_by_code[code] for code, depot in DEPOTS.items() if not depot.passengers_use_gate
+        ),
+        pull_in_openings={
+            stop_ids_by_code[code]: frozenset(depot.pull_ins_alight_at_gate_from)
+            for code, depot in DEPOTS.items()
+            if depot.pull_ins_alight_at_gate_from
+        },
+        non_public_stops=NON_PUBLIC_STOP_IDS,
+    )
+
+    return DepotStops(stop_ids_by_code, new_stops, wheelchair_boarding, track_joins_by_stop_id, publishing_rules)
 
 
 def stop_rows(depot_stops: DepotStops) -> list[dict[str, str]]:
