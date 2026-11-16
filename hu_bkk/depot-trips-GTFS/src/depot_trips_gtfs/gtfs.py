@@ -150,6 +150,18 @@ class GtfsArchive:
 
         return dict(dates)
 
+    def coverage(self) -> tuple[datetime.date, datetime.date]:
+        """The first and last day the feed covers: feed_info.txt's dates, else its first and last service day."""
+        if "feed_info.txt" in self.names():
+            feed_info = next(self.rows("feed_info.txt"), {})
+            start, end = feed_info.get("feed_start_date"), feed_info.get("feed_end_date")
+            if start and end:
+                return parse_date(start), parse_date(end)
+
+        days = [day for service_days in self.service_dates().values() for day in service_days]
+
+        return min(days), max(days)
+
     def shapes(self, shape_ids: set[str]) -> dict[str, list[ShapePoint]]:
         points_by_shape = defaultdict(list)
         for row in self.rows("shapes.txt"):

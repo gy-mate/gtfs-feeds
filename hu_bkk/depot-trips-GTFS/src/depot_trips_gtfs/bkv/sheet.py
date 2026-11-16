@@ -93,6 +93,35 @@ def read_sheet(path: Path) -> DepotSheet:
     return DepotSheet(reference_date=reference_dates.pop(), rows=rows)
 
 
+def read_runs(path: Path) -> list[SheetRow]:
+    """The runs of a workbook in the sheet's columns, with or without a reference day, e.g. a FOI reply's export.
+
+    Raises ValueError when no worksheet has the sheet's header, a run can't be read, or there are no runs at all."""
+    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    runs = []
+    headers_found = 0
+
+    try:
+        for worksheet in workbook.worksheets:
+            cells = [list(row) for row in worksheet.iter_rows(values_only=True)]
+            if not any(row and row[0] == HEADER_FIRST_CELL for row in cells):
+                continue
+
+            headers_found += 1
+            runs.extend(_runs(cells))
+    except (KeyError, IndexError, TypeError) as error:
+        raise ValueError(f"A run can't be read: {error!r}") from error
+    finally:
+        workbook.close()
+
+    if not headers_found:
+        raise ValueError(f"No worksheet has a header row starting with {HEADER_FIRST_CELL!r}")
+    if not runs:
+        raise ValueError("The worksheets have no GF or FG runs")
+
+    return runs
+
+
 def build_chains(rows: list[SheetRow]) -> list[Chain]:
     rows_by_vehicle = defaultdict(list)
     for row in rows:

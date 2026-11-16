@@ -5,13 +5,16 @@ description = "GTFS Schedule and Realtime feeds of passenger-carrying depot runs
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "boto3>=1.44.0",
     "gtfs-realtime-bindings>=3.0.0",
     "httpx>=0.28.1",
     "networkx>=3.7",
     "openpyxl>=3.1.5",
     "protobuf>=7.36.2",
+    "psycopg[binary]>=3.3.9",
     "pyyaml>=6.0.3",
+    "sqlalchemy>=2.1.9",
     "starlette>=1.10.0",
     "uvicorn[standard]>=0.54.0",
 ]
@@ -58,3 +61,4 @@ where = ["src"]
 # Configuration read beside the code.
 [tool.setuptools.package-data]
 "depot_trips_gtfs.bkv" = ["*.yaml"]
+"depot_trips_gtfs.migrations" = ["*.mako"]

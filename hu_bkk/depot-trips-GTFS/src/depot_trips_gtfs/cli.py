@@ -5,6 +5,8 @@ import asyncio
 import logging
 from pathlib import Path
 
+logger = logging.getLogger("depot_trips_gtfs.cli")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="depot-trips-gtfs", description=__doc__)
@@ -48,10 +50,35 @@ def main() -> None:
     )
     verify.add_argument("--out", type=Path, required=True, help="JSON report to write")
 
+    foi = bkv_commands.add_parser(
+        "foi", help="ask BKV for its depot runs under the FOI act, and take in and forward the replies"
+    )
+    foi.add_argument("--gtfs", type=Path, help="BKK's GTFS Schedule zip to take the covered days from (default: BKK's)")
+    foi.add_argument("--dry-run", action="store_true", help="print what would be sent and archived; change nothing")
+
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("alembic.runtime.plugins").setLevel(logging.WARNING)
 
+    from depot_trips_gtfs.notify import install_error_mail
+
+    error_mail = install_error_mail(arguments.command)
+    try:
+        _run(arguments)
+    except BaseException as error:
+        exited_cleanly = isinstance(error, SystemExit) and not error.code
+        if not exited_cleanly and not isinstance(error, KeyboardInterrupt):
+            logger.exception("%s failed", arguments.command)
+        if error_mail is not None:
+            error_mail.finish(succeeded=exited_cleanly)
+        raise
+
+    if error_mail is not None:
+        error_mail.finish(succeeded=True)
+
+
+def _run(arguments: argparse.Namespace) -> None:
     if arguments.command == "build":
         from depot_trips_gtfs.bkv.build import build_and_upload
 
@@ -76,3 +103,8 @@ def main() -> None:
         from depot_trips_gtfs.bkv.verify import verify_paths
 
         verify_paths(arguments.gtfs, arguments.sheet, arguments.observed_gtfs, arguments.snapshots, arguments.out)
+
+    elif arguments.command == "foi":
+        from depot_trips_gtfs.bkv.foi import run_foi
+
+        run_foi(arguments.gtfs, arguments.dry_run)

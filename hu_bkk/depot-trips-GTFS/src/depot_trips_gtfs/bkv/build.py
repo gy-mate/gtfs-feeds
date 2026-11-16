@@ -6,9 +6,7 @@ import logging
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse
 
-import boto3
 import httpx
 
 from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows
@@ -18,6 +16,8 @@ from depot_trips_gtfs.bkv.sheet import read_sheet
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, format_clock, write_feed
 from depot_trips_gtfs.paths import PathFinder, TramNetwork, load_overrides
 from depot_trips_gtfs.shapes import Shape, ShapeBuilder
+from depot_trips_gtfs.storage import download_http, local_copy
+from depot_trips_gtfs.storage import upload as upload_file
 
 logger = logging.getLogger(__name__)
 
@@ -84,13 +84,13 @@ def build_and_upload(gtfs: str | None, sheet: str | None, out_dir: Path | None, 
     """Fetch BKK's feed and the sheet where no local file is given, build, and upload when asked."""
     with tempfile.TemporaryDirectory() as downloads:
         downloads_dir = Path(downloads)
-        gtfs_path = Path(gtfs) if gtfs else _download_http(BKK_GTFS_URL, downloads_dir / "budapest_gtfs.zip")
-        sheet_path = _local(sheet or SHEET_URI, downloads_dir / "sheet.xlsx")
+        gtfs_path = Path(gtfs) if gtfs else download_http(BKK_GTFS_URL, downloads_dir / "budapest_gtfs.zip")
+        sheet_path = local_copy(sheet or SHEET_URI, downloads_dir / "sheet.xlsx")
         result = build(gtfs_path, sheet_path, out_dir or downloads_dir / "out")
 
         if upload:
-            _upload(result.feed_path, FEED_URI, "application/zip")
-            _upload(result.index_path, INDEX_URI, "application/json")
+            upload_file(result.feed_path, FEED_URI, "application/zip")
+            upload_file(result.index_path, INDEX_URI, "application/json")
 
         return result
 
@@ -266,31 +266,3 @@ def _index(instances: list[ChainOnService], feed: TramFeed, stops: dict[str, Sto
             for instance in instances
         ],
     }
-
-
-def _download_http(url: str, target: Path) -> Path:
-    with httpx.stream("GET", url, timeout=300, follow_redirects=True) as response:
-        response.raise_for_status()
-        with target.open("wb") as file:
-            for chunk in response.iter_bytes():
-                file.write(chunk)
-
-    return target
-
-
-def _local(location: str, target: Path) -> Path:
-    if not location.startswith("s3://"):
-        return Path(location)
-
-    parsed = urlparse(location)
-    boto3.client("s3").download_file(parsed.netloc, parsed.path.lstrip("/"), str(target))
-
-    return target
-
-
-def _upload(path: Path, uri: str, content_type: str) -> None:
-    parsed = urlparse(uri)
-    boto3.client("s3").upload_file(
-        str(path), parsed.netloc, parsed.path.lstrip("/"), ExtraArgs={"ContentType": content_type}
-    )
-    logger.info("Uploaded %s to %s", path.name, uri)
