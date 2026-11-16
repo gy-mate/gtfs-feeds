@@ -37,3 +37,25 @@ resource "cloudflare_dns_record" "feeds_v6" {
   ttl     = 300
   proxied = false
 }
+
+# SES's Easy DKIM for the FOI mail's subdomain, and its MX to SES's inbound endpoint.
+resource "cloudflare_dns_record" "mail_dkim" {
+  count = 3
+
+  zone_id = var.cloudflare_zone_id
+  name    = "${aws_sesv2_email_identity.mail.dkim_signing_attributes[0].tokens[count.index]}._domainkey.${var.mail_domain}"
+  type    = "CNAME"
+  content = "${aws_sesv2_email_identity.mail.dkim_signing_attributes[0].tokens[count.index]}.dkim.amazonses.com"
+  ttl     = 300
+  proxied = false
+}
+
+resource "cloudflare_dns_record" "mail_mx" {
+  zone_id  = var.cloudflare_zone_id
+  name     = var.mail_domain
+  type     = "MX"
+  content  = "inbound-smtp.${var.aws_region}.amazonaws.com"
+  priority = 10
+  ttl      = 300
+  proxied  = false
+}

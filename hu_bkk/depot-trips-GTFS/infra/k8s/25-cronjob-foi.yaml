@@ -1,0 +1,33 @@
+# Every hour at :17: take in the mail SES stored for bkv.gy-mate.hu, forward it to owner@example.com, archive BKV's
+# exports, and send the FOI request that is due. Reading BKK's GTFS coverage takes a few kB of its zip.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: depot-trips-gtfs-foi
+  namespace: depot-trips-gtfs
+spec:
+  schedule: "17 * * * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: foi
+              image: ${IMAGE}
+              command: ["depot-trips-gtfs", "BKV", "foi"]
+              envFrom:
+                - secretRef:
+                    name: depot-trips-gtfs
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 192Mi
+                limits:
+                  memory: 384Mi

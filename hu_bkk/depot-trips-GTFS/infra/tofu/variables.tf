@@ -43,3 +43,32 @@ variable "server_type" {
   type        = string
   default     = "cx23"
 }
+
+variable "aws_region" {
+  description = "AWS region of SES and the mail bucket; SES receives mail in eu-central-1."
+  type        = string
+  default     = "eu-central-1"
+}
+
+variable "aws_profile" {
+  description = "AWS CLI profile with tofu-iam-policy.json's rights. Null uses the default credentials."
+  type        = string
+  default     = null
+}
+
+variable "aws_app_user" {
+  description = "IAM user whose keys the app runs with (the cluster's AWS_ACCESS_KEY_ID), granted mail access."
+  type        = string
+}
+
+variable "mail_domain" {
+  description = "Subdomain SES sends and receives the FOI mail for."
+  type        = string
+  default     = "bkv.gy-mate.hu"
+}
+
+variable "mail_bucket" {
+  description = "Private bucket SES stores received mail in."
+  type        = string
+  default     = "example-mail-bucket"
+}

@@ -11,3 +11,5 @@ __pycache__/
 *.tfstate
 *.tfstate.*
 *.tfvars
+# Deployment step 6's filled-in copy of infra/tofu/tofu-iam-policy.json.
+tofu-policy.json

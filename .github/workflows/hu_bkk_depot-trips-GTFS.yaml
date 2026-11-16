@@ -101,7 +101,8 @@ jobs:
 
       - name: Apply
         run: |
-          for manifest in 00-namespace 05-cluster-issuer 10-secret 20-cronjob-build 30-realtime 40-ingress; do
+          for manifest in 00-namespace 05-cluster-issuer 10-secret 15-postgres 20-cronjob-build 25-cronjob-foi \
+            26-cronjob-db-backup 30-realtime 40-ingress; do
             envsubst < "infra/k8s/$manifest.yaml" | kubectl apply -f -
           done
         env:
@@ -111,3 +112,6 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           BKK_API_KEY: ${{ secrets.BKK_API_KEY }}
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}

@@ -1,0 +1,67 @@
+# Every day at 02:53: a pg_dump of the app's database to S3. Restore with
+# `pg_restore --clean --if-exists -d <db>` (see the README).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: depot-trips-gtfs-db-backup
+  namespace: depot-trips-gtfs
+spec:
+  schedule: "53 2 * * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          restartPolicy: Never
+          volumes:
+            - name: backup
+              emptyDir: {}
+          initContainers:
+            - name: dump
+              image: postgres:18
+              envFrom:
+                - secretRef:
+                    name: depot-trips-gtfs-db
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: depot-trips-gtfs-db
+                      key: POSTGRES_PASSWORD
+              # $(VAR) is Kubernetes' own expansion, which envsubst leaves alone.
+              command:
+                - pg_dump
+                - --host=depot-trips-gtfs-db
+                - --username=$(POSTGRES_USER)
+                - --format=custom
+                - --file=/backup/depot-trips-gtfs.dump
+                - $(POSTGRES_DB)
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.39.3
+              envFrom:
+                - secretRef:
+                    name: depot-trips-gtfs
+              command:
+                - sh
+                - -c
+                - >-
+                  aws s3 cp /backup/depot-trips-gtfs.dump
+                  "s3://example-public-bucket/BKV_depot-trips/backups/depot-trips-gtfs-$$(date -u +%Y%m%dT%H%M%SZ).dump"
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
