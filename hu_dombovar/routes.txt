@@ -1,11 +1,11 @@
-route_long_name,route_short_name,agency_id,route_type,route_id,route_color,route_text_color
-Hunyadi tér - Gunaras,3,dombovar,3,300,9933FF,FFFFFF
-Hunyadi tér - Nyerges,5,dombovar,3,500,00B0F0,
-Hunyadi tér - Szőlőhegy,5/A,dombovar,3,520,0070C0,FFFFFF
-IX. utca -TESCO - Muskátli utca - MÁV-pályaudvar,11,dombovar,3,1100,FFFF00,
-MÁV-pályaudvar - Dombóvár alsó - Muskátli utca,2,dombovar,3,200,FF0000,FFFFFF
-MÁV-pályaudvar - IX. utca,1/A,dombovar,3,120,000000,FFFFFF
-MÁV-pályaudvar - Kórház - IX. utca,10,dombovar,3,1000,808080,
-MÁV-pályaudvar - Muskátli utca,2/A,dombovar,3,220,548235,FFFFFF
-MÁV-pályaudvar - Szegfű utca - TESCO - IX. utca,21,dombovar,3,2100,00B050,
-MÁV-pályaudvar - TESCO - IX. utca,1,dombovar,3,100,FFC000,
+route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_url,route_color,route_text_color
+100,itk,1,MÁV-pályaudvar - Hunyadi tér - TESCO - IX. utca,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-0,FFC000,000000
+120,itk,1/A,MÁV-pályaudvar - Kórház - IX. utca,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-1,000000,FFFFFF
+200,itk,2,MÁV-pályaudvar - Hunyadi tér - Muskátli utca,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-2,FF0000,FFFFFF
+220,itk,2/A,MÁV-pályaudvar - Hunyadi tér - Muskátli utca,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-3,548235,FFFFFF
+300,itk,3,Hunyadi tér - Gunaras,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-4,9933FF,FFFFFF
+500,itk,5,Hunyadi tér - Szőlőhegy - Nyerges,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-5,00B0F0,000000
+520,itk,5/A,Hunyadi tér - Szőlőhegy,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-5,0070C0,FFFFFF
+1000,itk,10,MÁV-pályaudvar - IX. utca,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-6,808080,000000
+1100,itk,11,Újdombóvár - Kertváros - MÁV-pályaudvar,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-7,FFFF00,000000
+2100,itk,21,MÁV-pályaudvar - Kertváros - Újdombóvár,,3,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat/#itk-route-8,00B050,000000

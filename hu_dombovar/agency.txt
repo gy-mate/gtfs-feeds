@@ -1,2 +1,2 @@
 agency_id,agency_name,agency_url,agency_timezone,agency_lang,agency_phone,agency_fare_url,agency_email
-dombovar,Dombóvár Város Önkormányzata,http://dombovar.ptke.hu,Europe/Budapest,hu,+3674444009,http://dombovar.ptke.hu/dijszabas,helyijaratdombovar@gmail.com
+itk,Inter Tan-Ker Zrt.,https://intertanker.hu/dombovar_autobusz_menetrend_helyi-jarat,Europe/Budapest,hu,+36 1 422 1650,https://dombovar.hu/Lakohelyunk/Helyi-autobuszkozlekedes/,info@intertanker.hu
