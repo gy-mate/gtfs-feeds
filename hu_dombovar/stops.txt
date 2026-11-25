@@ -1,0 +1,75 @@
+stop_name,stop_id,stop_desc,stop_lat,stop_lon
+Arany János tér,43,"MÁV-pályaudvar, Szőlőhegy felé",46.369892,18.12963
+Arany János tér,44,Belváros felé,46.369972,18.129845
+Baross utca,77,Belváros felé,46.366436,18.13046
+Baross utca,78,MÁV-pályaudvar felé,46.365986,18.130072
+Csokonai utca,83,Belváros felé,46.357056,18.110666
+Csokonai utca,84,Nyerges felé,46.357136,18.110512
+Dombóvár alsó - vasútállomás,45,MÁV-pályaudvar felé,46.364117,18.133867
+Dombóvár alsó - vasútállomás,46,Belváros felé,46.364166,18.134113
+Dózsa György utca,47,MÁV-pályaudvar felé,46.36944,18.135422
+Dózsa György utca,48,Belváros felé,46.369534,18.135475
+Gunaras - Kernen tér,53,Gunaras - Tó utca felé,46.403168,18.167093
+Gunaras - Tó utca,99,belváros felé,46.403297,18.171263
+Gyöngyvirág körút - Temető,42,Belváros felé,46.38055,18.120247
+Gárdonyi tér,7,Belváros felé,46.373764,18.14034
+Gárdonyi tér,8,MÁV-pályaudvar felé,46.37359,18.140512
+Horvay J. u. - III. utca sarok,16,Belváros felé,46.38543,18.15181
+Horvay J. u. - III. utca sarok,17,IX. utca felé,46.38531,18.151705
+Horvay J. u. - IV. utca sarok,65,IX. utca felé,46.38578,18.154202
+Horvay J. u. - IX. utca sarok,54,végállomás,46.387676,18.167612
+Horvay J. u. - V. utca sarok,66,IX. utca felé,46.386517,18.158293
+Hunyadi tér,9,Víztorony felé,46.3746,18.129972
+Hunyadi tér,90,"MÁV-pályaudvar, Dombóvár alsó, Szőlőhegy felé",46.374397,18.129957
+IX. utca,19,Belváros felé,46.38507,18.167599
+Illyés Gyula Gimnázium,5,Belváros felé,46.37472,18.13572
+Illyés Gyula Gimnázium,6,MÁV-pályaudvar felé,46.37452,18.136312
+Kinizsi utca,49,MÁV-pályaudvar felé,46.369682,18.142242
+Kinizsi utca,50,Belváros felé,46.36981,18.142195
+Kéknefelejcs utca,76,Belváros felé,46.38289,18.126064
+Kórház,14,IX. utca felé,46.384243,18.145977
+Kórház,15,Belváros felé,46.384407,18.146252
+Kórház - Fő utca sarok (Tükör),12,IX. utca felé,46.381477,18.146584
+Kórház - Fő utca sarok (Tükör),13,Belváros felé,46.381233,18.14649
+Kölcsey utca,63,Gunaras felé,46.379337,18.13815
+Kölcsey utca,64,Belváros felé,46.379456,18.137869
+Köztársaság utca,60,Belváros felé,46.39239,18.145065
+Lidl áruház,1,Kórház felé,46.386745,18.144102
+Lidl áruház,2,Belváros felé,46.38727,18.144037
+MOL-telep,81,Gunaras felé,46.400013,18.156452
+MOL-telep,82,Belváros felé,46.400658,18.157227
+Madách utca,22,Muskátli utca felé,46.377365,18.126822
+Madách utca,23,Belváros felé,46.377254,18.126703
+Muskátli utca,41,Belváros felé,46.38353,18.120907
+MÁV-pályaudvar,4,Belváros felé,46.37028,18.148876
+MÁV-pályaudvar,95,Érkező kocsiállás,46.370358,18.149118
+Nyerges Csárda,40,Végállomás,46.345444,18.10879
+PICIPÓ Kft.,73,Muskátli utca felé,46.382458,18.129358
+PICIPÓ Kft.,74,IX. utca felé,46.381912,18.128508
+Pasha Kft.,62,Gunaras felé,46.391792,18.147097
+Pasha Kft.,70,Belváros felé,46.3917,18.147005
+Petőfi tér,39,Belváros felé,46.382504,18.15385
+Radnóti utca,88,Belváros felé,46.390076,18.150274
+Radnóti utca,89,Gunaras felé,46.390484,18.150145
+Rozmaring tér,71,Muskátli utca felé,46.384254,18.125767
+Rákóczi utca - Perczel Béla utca sarok,25,Muskátli utca feé,46.379807,18.124933
+Rákóczi utca - Perczel Béla utca sarok,38,Belváros felé,46.37943,18.125074
+Saguly Károly tér,24,Belváros felé,46.383595,18.160955
+Szegfű utca,72,Belváros felé,46.38107,18.12249
+Szent István tér,52,Belváros felé,46.3786,18.131973
+Szent István tér,67,IX. utca felé,46.378628,18.133108
+Szőlőhegy,94,forduló,46.356358,18.107183
+Szőlőhegyi elágazás,55,Nyerges felé,46.361176,18.12513
+Szőlőhegyi elágazás,56,Belváros felé,46.36106,18.125034
+TESCO áruház,51,IX. utca felé,46.385906,18.138218
+TESCO áruház,59,Belváros felé,46.385914,18.137348
+"Tüske, horgásztó",58,Végállomás,46.399605,18.147314
+Tüske-belső,61,Belváros felé,46.39633,18.144764
+Tüske-külső,79,Gunaras felé,46.39463,18.147038
+Tüske-külső,80,Belváros felé,46.39454,18.146738
+VIESSMANN Kft.,97,,46.38948,18.169186
+Víztorony,10,"IX. utca, Muskátli utca felé",46.377964,18.130943
+Víztorony,11,Belváros felé,46.377823,18.130732
+Vörösmarty utca,86,IX. utca felé,46.37913,18.136581
+Vörösmarty utca,87,Belváros felé,46.379227,18.136454
+Újdombóvári temető,68,IX. utca felé,46.38744,18.163412

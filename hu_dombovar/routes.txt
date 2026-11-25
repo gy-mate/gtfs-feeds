@@ -1,0 +1,11 @@
+route_long_name,route_short_name,agency_id,route_type,route_id,route_color,route_text_color
+Hunyadi tér - Gunaras,3,dombovar,3,300,9933FF,FFFFFF
+Hunyadi tér - Nyerges,5,dombovar,3,500,00B0F0,
+Hunyadi tér - Szőlőhegy,5/A,dombovar,3,520,0070C0,FFFFFF
+IX. utca -TESCO - Muskátli utca - MÁV-pályaudvar,11,dombovar,3,1100,FFFF00,
+MÁV-pályaudvar - Dombóvár alsó - Muskátli utca,2,dombovar,3,200,FF0000,FFFFFF
+MÁV-pályaudvar - IX. utca,1/A,dombovar,3,120,000000,FFFFFF
+MÁV-pályaudvar - Kórház - IX. utca,10,dombovar,3,1000,808080,
+MÁV-pályaudvar - Muskátli utca,2/A,dombovar,3,220,548235,FFFFFF
+MÁV-pályaudvar - Szegfű utca - TESCO - IX. utca,21,dombovar,3,2100,00B050,
+MÁV-pályaudvar - TESCO - IX. utca,1,dombovar,3,100,FFC000,
