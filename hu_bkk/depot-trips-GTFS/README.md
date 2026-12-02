@@ -11,7 +11,7 @@ BKV's "Kocsiszíni menetek" sheet lists each tram's pull-outs (GF) and pull-ins 
 | Feed | Where | Refreshed |
 | --- | --- | --- |
 | `gtfs_hu_bkv_depot-trips.zip` | `s3://$PUBLIC_BUCKET/$FEED_KEY`, served as [gy-mate.hu/gtfs/gtfs_hu_bkv_depot-trips.zip](https://gy-mate.hu/gtfs/gtfs_hu_bkv_depot-trips.zip) | every hour at :51 |
-| `hu_bkv_depot-trips` TripUpdates | [gtfs.gy-mate.hu/rt/hu_bkv_depot-trips/TripUpdates.pb](https://gtfs.gy-mate.hu/rt/hu_bkv_depot-trips/TripUpdates.pb), also under `/gtfs/rt/…` for CloudFront | every 10 s |
+| `hu_bkv_depot-trips` TripUpdates | [gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb](https://gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb) | every 10 s |
 
 ### How the schedule is made
 
@@ -98,7 +98,7 @@ Follow these steps in order, running the commands from this folder. Whenever a s
    ```
    `.env` isn't committed. Fill in step 1's group, this deployment's settings, with your own values in place of the
    examples:
-   - `PUBLIC_BUCKET`: the existing bucket CloudFront serves under gy-mate.hu/gtfs/, with the sheet (`BKV_SHEET_KEY`);
+   - `PUBLIC_BUCKET`: the existing bucket served under gy-mate.hu/gtfs/, with the sheet (`BKV_SHEET_KEY`);
      the feed (`FEED_KEY`), the index (`INDEX_KEY`) and the FOI exports (`FOI_EXPORT_KEY`) go there too;
    - `PRIVATE_BUCKET` and `MAIL_BUCKET`: names for the two private buckets tofu creates in step 8 (bucket names are
      global, so they must be free), with `BACKUP_PREFIX`, `MAIL_DRY_RUN_PREFIX` and `FOI_INBOX_PREFIX` within them;
@@ -252,8 +252,26 @@ Follow these steps in order, running the commands from this folder. Whenever a s
     the secrets from `.env` and the image of the current commit. The FOI CronJob is applied suspended. Run it again
     after every push CI has built, and after changing `.env`; settings reach the realtime server when it restarts
     (`kubectl -n depot-trips-gtfs rollout restart deployment/depot-trips-gtfs-realtime`).
-19. **CloudFront**: point a `/gtfs/rt/*` behaviour of gy-mate.hu at `TF_VAR_hostname`'s host, without caching beyond
-    the feed's own `max-age`.
+19. **gy-mate.hu/gtfs/rt/**: gy-mate.hu is an AWS Amplify Hosting app, which serves `/gtfs/…` from `PUBLIC_BUCKET`
+    with a rewrite rule. (Amplify runs its own CloudFront, which the CloudFront console doesn't list.) The realtime
+    feed comes from the cluster instead, under `/gtfs/rt/…`, a path the realtime server answers on too. In the
+    [Amplify console](https://console.aws.amazon.com/amplify/), signed in as an admin:
+    1. Open the app that lists gy-mate.hu under *Hosting → Custom domains*.
+    2. *Hosting → Rewrites and redirects → Manage redirects → Open text editor*, and add this rule right **before**
+       the one whose `source` is `/gtfs/<*>`, as Amplify uses the first rule that matches:
+       ```json
+       {
+         "source": "/gtfs/rt/<*>",
+         "status": "200",
+         "target": "https://gtfs.gy-mate.hu/gtfs/rt/<*>"
+       },
+       ```
+       The target is `TF_VAR_hostname`'s host. A `200` rewrite to another domain makes Amplify a reverse proxy:
+       viewers keep gy-mate.hu's URL, and the cluster answers. Save.
+    3. Within a minute or two, this answers 200, with `content-type: application/x-protobuf`:
+       ```bash
+       curl -sI https://gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb
+       ```
 20. **Check the mail, then go live.** With `MAIL_DRY_RUN=true`, see what a FOI run would send:
     ```bash
     kubectl -n depot-trips-gtfs create job --from=cronjob/depot-trips-gtfs-foi foi-preview-1
