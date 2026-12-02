@@ -249,9 +249,9 @@ Follow these steps in order, running the commands from this folder. Whenever a s
     infra/k8s/deploy.sh
     ```
     It puts the app's plain settings from `.env` into the `depot-trips-gtfs` ConfigMap, then applies `infra/k8s` with
-    the secrets from `.env` and the image of the current commit. The FOI CronJob is applied suspended. Run it again
-    after every push CI has built, and after changing `.env`; settings reach the realtime server when it restarts
-    (`kubectl -n depot-trips-gtfs rollout restart deployment/depot-trips-gtfs-realtime`).
+    the secrets from `.env` and the image of the current commit. While `MAIL_DRY_RUN` is `true`, nothing is sent.
+    Run it again after every push CI has built, and after changing `.env`; settings reach the realtime server when it
+    restarts (`kubectl -n depot-trips-gtfs rollout restart deployment/depot-trips-gtfs-realtime`).
 19. **gy-mate.hu/gtfs/rt/**: gy-mate.hu is an AWS Amplify Hosting app, which serves `/gtfs/…` from `PUBLIC_BUCKET`
     with a rewrite rule. (Amplify runs its own CloudFront, which the CloudFront console doesn't list.) The realtime
     feed comes from the cluster instead, under `/gtfs/rt/…`, a path the realtime server answers on too. In the
@@ -278,9 +278,9 @@ Follow these steps in order, running the commands from this folder. Whenever a s
     kubectl -n depot-trips-gtfs logs -f job/foi-preview-1  # names the .eml files it saved
     aws s3 cp --recursive "s3://$PRIVATE_BUCKET/$MAIL_DRY_RUN_PREFIX" mail-dry-run/  # with the app's keys
     ```
-    Open the `.eml` files in a mail app. When they're right, set `MAIL_DRY_RUN=false` in `.env`, remove
-    `suspend: true` from [`25-cronjob-foi.yaml`](infra/k8s/25-cronjob-foi.yaml), push, and once CI has built it, run
-    `infra/k8s/deploy.sh` and restart the realtime server as above.
+    Open the `.eml` files in a mail app. When they're right, set `MAIL_DRY_RUN=false` in `.env`, then run
+    `infra/k8s/deploy.sh` and restart the realtime server as above. The FOI CronJob sends the first request at the
+    next :17.
 
 ### Connecting to the database
 
