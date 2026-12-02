@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Makes the depot-trips-gtfs ConfigMap, the app's plain settings on the cluster, from .env, which isn't committed.
-# Run it from the app's folder with KUBECONFIG set, after changing any of these settings in .env; the pods pick the
-# new values up when they restart (`kubectl -n depot-trips-gtfs rollout restart deployment/depot-trips-gtfs-realtime`;
-# the CronJobs' next runs do on their own).
+# deploy.sh runs it first; run it on its own from the app's folder, with KUBECONFIG set, to change only settings. The
+# pods pick the new values up when they restart (`kubectl -n depot-trips-gtfs rollout restart
+# deployment/depot-trips-gtfs-realtime`; the CronJobs' next runs do on their own).
 set -euo pipefail
 
 set -a

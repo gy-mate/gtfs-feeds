@@ -240,31 +240,29 @@ Follow these steps in order, running the commands from this folder. Whenever a s
     the output of `openssl rand -hex 24`, and `depot_trips`. The cluster creates the database with them (step 18). For
     local runs against it, also set `POSTGRES_HOST` to `TF_VAR_hostname`'s value (`POSTGRES_PORT` stays `5432`), and
     `NOTIFY_TO` to `MAIL_OWNER`'s to get error mail from them too; leave both empty to run without.
-16. **Cluster settings**: the app's plain settings from `.env` go into the `depot-trips-gtfs` ConfigMap; CI never sees
-    them. Run this now, and again whenever you change them:
+16. **Image**: push to `main`. Pushes that touch this folder run the checks and build the image for amd64 and arm64,
+    tagged with the commit's hash. CI only builds: it needs no secrets and never touches the cluster.
+17. **GHCR**: once the first build has pushed it, make the `depot-trips-gtfs` package public, so the cluster can pull
+    it.
+18. **Deploy**, from the commit CI has built, with `KUBECONFIG` set:
     ```bash
-    infra/k8s/apply-config.sh
+    infra/k8s/deploy.sh
     ```
-17. **Repository settings**, under *Settings → Secrets and variables → Actions*:
-    - secrets: `KUBECONFIG` (the contents of `~/.kube/depot-trips-gtfs.yaml`), `AWS_ACCESS_KEY_ID` and
-      `AWS_SECRET_ACCESS_KEY` (step 5), `BKK_API_KEY` (step 14), `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`
-      (step 15);
-    - the variable `ACME_EMAIL`: where Let's Encrypt writes about the certificate, e.g. `MAIL_OWNER`'s value.
-18. **Deploy**: push to `main`. Pushes that touch this folder run the checks, build the image for amd64 and arm64,
-    and apply `infra/k8s`. The FOI CronJob is applied suspended.
-19. **GHCR**: once the first build has pushed it, make the `depot-trips-gtfs` package public, so the cluster can pull
-    it. The pods pull it on their next retry.
-20. **CloudFront**: point a `/gtfs/rt/*` behaviour of gy-mate.hu at `TF_VAR_hostname`'s host, without caching beyond
+    It puts the app's plain settings from `.env` into the `depot-trips-gtfs` ConfigMap, then applies `infra/k8s` with
+    the secrets from `.env` and the image of the current commit. The FOI CronJob is applied suspended. Run it again
+    after every push CI has built, and after changing `.env`; settings reach the realtime server when it restarts
+    (`kubectl -n depot-trips-gtfs rollout restart deployment/depot-trips-gtfs-realtime`).
+19. **CloudFront**: point a `/gtfs/rt/*` behaviour of gy-mate.hu at `TF_VAR_hostname`'s host, without caching beyond
     the feed's own `max-age`.
-21. **Check the mail, then go live.** With `MAIL_DRY_RUN=true`, see what a FOI run would send:
+20. **Check the mail, then go live.** With `MAIL_DRY_RUN=true`, see what a FOI run would send:
     ```bash
     kubectl -n depot-trips-gtfs create job --from=cronjob/depot-trips-gtfs-foi foi-preview-1
     kubectl -n depot-trips-gtfs logs -f job/foi-preview-1  # names the .eml files it saved
     aws s3 cp --recursive "s3://$PRIVATE_BUCKET/$MAIL_DRY_RUN_PREFIX" mail-dry-run/  # with the app's keys
     ```
-    Open the `.eml` files in a mail app. When they're right, set `MAIL_DRY_RUN=false` in `.env`, run
-    `infra/k8s/apply-config.sh` and `kubectl -n depot-trips-gtfs rollout restart deployment/depot-trips-gtfs-realtime`,
-    then remove `suspend: true` from [`25-cronjob-foi.yaml`](infra/k8s/25-cronjob-foi.yaml) and push.
+    Open the `.eml` files in a mail app. When they're right, set `MAIL_DRY_RUN=false` in `.env`, remove
+    `suspend: true` from [`25-cronjob-foi.yaml`](infra/k8s/25-cronjob-foi.yaml), push, and once CI has built it, run
+    `infra/k8s/deploy.sh` and restart the realtime server as above.
 
 ### Connecting to the database
 

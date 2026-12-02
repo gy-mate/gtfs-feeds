@@ -1,4 +1,4 @@
-name: Check, build and deploy hu_bkk/depot-trips-GTFS
+name: Check and build hu_bkk/depot-trips-GTFS
 
 on:
   push:
@@ -142,42 +142,3 @@ jobs:
           docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA"
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/depot-trips-gtfs
-
-  deploy:
-    name: Apply the Kubernetes manifests
-
-    needs: merge
-
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Set up kubectl
-        uses: azure/setup-kubectl@v4
-
-      - name: Write the kubeconfig
-        run: |
-          mkdir -p ~/.kube
-          echo "$KUBECONFIG_CONTENT" > ~/.kube/config
-          chmod 600 ~/.kube/config
-        env:
-          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG }}
-
-      - name: Apply
-        run: |
-          for manifest in 00-namespace 05-cluster-issuer 10-secret 15-postgres 20-cronjob-build 25-cronjob-foi \
-            26-cronjob-db-backup 30-realtime 40-ingress; do
-            envsubst < "infra/k8s/$manifest.yaml" | kubectl apply -f -
-          done
-        env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/depot-trips-gtfs:${{ github.sha }}
-          TF_VAR_hostname: gtfs.gy-mate.hu
-          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          BKK_API_KEY: ${{ secrets.BKK_API_KEY }}
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
