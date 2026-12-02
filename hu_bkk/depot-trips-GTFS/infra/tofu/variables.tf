@@ -1,14 +1,5 @@
-variable "hcloud_token" {
-  description = "Hetzner Cloud API token."
-  type        = string
-  sensitive   = true
-}
-
-variable "cloudflare_api_token" {
-  description = "Cloudflare API token with DNS edit rights on the zone."
-  type        = string
-  sensitive   = true
-}
+# Every value comes from .env (TF_VAR_…), with no defaults here. The providers' credentials and the AWS region are
+# read by the providers themselves: HCLOUD_TOKEN, CLOUDFLARE_API_TOKEN, AWS_PROFILE and AWS_DEFAULT_REGION.
 
 variable "cloudflare_zone_id" {
   description = "Cloudflare zone the hostname belongs to."
@@ -24,7 +15,6 @@ variable "k3s_token" {
 variable "hostname" {
   description = "Public hostname the realtime feeds are served on."
   type        = string
-  default     = "gtfs.gy-mate.hu"
 }
 
 variable "ssh_public_key" {
@@ -33,27 +23,13 @@ variable "ssh_public_key" {
 }
 
 variable "location" {
-  description = "Hetzner location. Nuremberg is the closest to Hungary."
+  description = "Hetzner location, in the subnet's eu-central network zone."
   type        = string
-  default     = "nbg1"
 }
 
 variable "server_type" {
   description = "Hetzner server type of the k3s master."
   type        = string
-  default     = "cx23"
-}
-
-variable "aws_region" {
-  description = "AWS region of SES and the mail bucket; SES receives mail in eu-central-1."
-  type        = string
-  default     = "eu-central-1"
-}
-
-variable "aws_profile" {
-  description = "AWS CLI profile with tofu-iam-policy.json's rights. Null uses the default credentials."
-  type        = string
-  default     = null
 }
 
 variable "aws_app_user" {
@@ -64,11 +40,29 @@ variable "aws_app_user" {
 variable "mail_domain" {
   description = "Subdomain SES sends and receives the FOI mail for."
   type        = string
-  default     = "bkv.gy-mate.hu"
 }
 
 variable "mail_bucket" {
   description = "Private bucket SES stores received mail in."
   type        = string
-  default     = "example-mail-bucket"
+}
+
+variable "foi_inbox_prefix" {
+  description = "Prefix in the mail bucket SES stores the FOI mail under."
+  type        = string
+}
+
+variable "private_bucket" {
+  description = "Private bucket for the app's database backups and dry-run mail."
+  type        = string
+}
+
+variable "backup_prefix" {
+  description = "Prefix in the private bucket the database backups go under."
+  type        = string
+}
+
+variable "mail_dry_run_prefix" {
+  description = "Prefix in the private bucket the mail a dry run would have sent goes under."
+  type        = string
 }

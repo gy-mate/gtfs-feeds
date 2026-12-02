@@ -12,10 +12,10 @@
         "ses:UntagResource",
         "ses:ListTagsForResource"
       ],
-      "Resource": "arn:aws:ses:eu-central-1:${AWS_ACCOUNT_ID}:identity/bkv.gy-mate.hu"
+      "Resource": "arn:aws:ses:${AWS_DEFAULT_REGION}:${AWS_ACCOUNT_ID}:identity/${MAIL_DOMAIN}"
     },
     {
-      "Sid": "ReceiptRulesInFrankfurt",
+      "Sid": "ReceiptRulesInTheRegion",
       "Effect": "Allow",
       "Action": [
         "ses:CreateReceiptRuleSet",
@@ -29,10 +29,10 @@
         "ses:DeleteReceiptRule"
       ],
       "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } }
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "${AWS_DEFAULT_REGION}" } }
     },
     {
-      "Sid": "TheMailBucket",
+      "Sid": "TheMailAndPrivateBuckets",
       "Effect": "Allow",
       "Action": [
         "s3:CreateBucket",
@@ -43,7 +43,7 @@
         "s3:PutEncryptionConfiguration",
         "s3:DeleteBucket*"
       ],
-      "Resource": "arn:aws:s3:::example-mail-bucket"
+      "Resource": ["arn:aws:s3:::${MAIL_BUCKET}", "arn:aws:s3:::${PRIVATE_BUCKET}"]
     },
     {
       "Sid": "TheAppUsersMailPolicy",

@@ -48,14 +48,17 @@ spec:
             - name: upload
               image: amazon/aws-cli:2.39.3
               envFrom:
+                - configMapRef:
+                    name: depot-trips-gtfs
                 - secretRef:
                     name: depot-trips-gtfs
+              # Into the private bucket: the public one is served through CloudFront.
               command:
                 - sh
                 - -c
                 - >-
                   aws s3 cp /backup/depot-trips-gtfs.dump
-                  "s3://example-public-bucket/BKV_depot-trips/backups/depot-trips-gtfs-$$(date -u +%Y%m%dT%H%M%SZ).dump"
+                  "s3://$(PRIVATE_BUCKET)/$(BACKUP_PREFIX)depot-trips-gtfs-$$(date -u +%Y%m%dT%H%M%SZ).dump"
               volumeMounts:
                 - name: backup
                   mountPath: /backup

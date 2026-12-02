@@ -17,16 +17,10 @@ terraform {
   }
 }
 
-provider "hcloud" {
-  token = var.hcloud_token
-}
+# Each provider reads its credentials from the environment: HCLOUD_TOKEN, CLOUDFLARE_API_TOKEN, and for AWS the
+# profile limited to tofu-iam-policy.json (AWS_PROFILE) with AWS_DEFAULT_REGION.
+provider "hcloud" {}
 
-provider "cloudflare" {
-  api_token = var.cloudflare_api_token
-}
+provider "cloudflare" {}
 
-# A profile limited to tofu-iam-policy.json: neither an admin nor the app's own user.
-provider "aws" {
-  region  = var.aws_region
-  profile = var.aws_profile
-}
+provider "aws" {}

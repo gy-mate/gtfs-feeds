@@ -23,6 +23,8 @@ spec:
               image: ${IMAGE}
               command: ["depot-trips-gtfs", "BKV", "build", "--upload"]
               envFrom:
+                - configMapRef:
+                    name: depot-trips-gtfs
                 - secretRef:
                     name: depot-trips-gtfs
               resources:

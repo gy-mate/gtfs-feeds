@@ -34,6 +34,8 @@ spec:
           image: ${IMAGE}
           command: ["depot-trips-gtfs", "BKV", "realtime", "--port", "8000"]
           envFrom:
+            - configMapRef:
+                name: depot-trips-gtfs
             - secretRef:
                 name: depot-trips-gtfs
           ports:

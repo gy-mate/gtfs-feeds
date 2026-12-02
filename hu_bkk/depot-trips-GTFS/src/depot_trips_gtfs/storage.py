@@ -95,6 +95,11 @@ def upload(path: Path, uri: str, content_type: str) -> None:
     logger.info("Uploaded %s to %s", path.name, uri)
 
 
+def upload_bytes(data: bytes, uri: str, content_type: str) -> None:
+    bucket, key = split_uri(uri)
+    boto3.client("s3").put_object(Bucket=bucket, Key=key, Body=data, ContentType=content_type)
+
+
 def read_bytes(uri: str) -> bytes:
     bucket, key = split_uri(uri)
 

@@ -1,6 +1,11 @@
-"""Mail through Amazon SES, which sends and receives for the app's own subdomain."""
+"""Mail through Amazon SES, which sends and receives for the app's own subdomain (MAIL_DOMAIN)."""
 
 import datetime
+import logging
+import os
+import re
+import unicodedata
+import uuid
 from collections.abc import Callable
 from email import policy
 from email.headerregistry import Address
@@ -10,22 +15,66 @@ from email.utils import formatdate, getaddresses
 
 import boto3
 
-SES_REGION = "eu-central-1"
-MAIL_DOMAIN = "bkv.gy-mate.hu"
-OWNER_ADDRESS = "owner@example.com"
-FORWARDER = Address("depot-trips-GTFS", "forwarder", MAIL_DOMAIN)
+from depot_trips_gtfs import storage
+
+logger = logging.getLogger(__name__)
+
+APP_NAME = "depot-trips-GTFS"
+DRY_RUN_SLUG_LENGTH = 60
 
 type Sender = Callable[[EmailMessage], str]
 
 
+def mail_domain() -> str:
+    return os.environ["MAIL_DOMAIN"]
+
+
+def owner_address() -> str:
+    """Where copies of the FOI requests and every received mail go."""
+    return os.environ["MAIL_OWNER"]
+
+
+def app_address(local_part: str) -> Address:
+    return Address(APP_NAME, local_part, mail_domain())
+
+
+def is_dry_run() -> bool:
+    """Whether MAIL_DRY_RUN (true or false) holds mail back: saved for review instead of sent."""
+    value = os.environ["MAIL_DRY_RUN"]
+    if value not in ("true", "false"):
+        raise ValueError(f"MAIL_DRY_RUN must be true or false, not {value!r}")
+
+    return value == "true"
+
+
+def save_dry_run(message: EmailMessage) -> str:
+    """Save the mail as a complete .eml, Bcc header included, under MAIL_DRY_RUN_PREFIX in the private bucket, to be
+    opened and checked; log where."""
+    now = datetime.datetime.now(datetime.UTC)
+    subject = str(message.get("Subject", ""))
+    ascii_subject = unicodedata.normalize("NFKD", subject).encode("ascii", "ignore").decode().lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_subject).strip("-")[:DRY_RUN_SLUG_LENGTH] or "no-subject"
+    uri = f"s3://{os.environ['PRIVATE_BUCKET']}/{os.environ['MAIL_DRY_RUN_PREFIX']}{now:%Y%m%dT%H%M%S%fZ}-{slug}.eml"
+
+    storage.upload_bytes(message.as_bytes(), uri, "message/rfc822")
+    logger.info('Dry run: saved the mail to %s "%s" as %s', message.get("To"), subject, uri)
+
+    return f"dry-run-{uuid.uuid4()}"
+
+
 def send(message: EmailMessage) -> str:
-    """Send through SES and return its MessageId. Bcc recipients get the mail without seeing the Bcc header."""
+    """Send through SES and return its MessageId. Bcc recipients get the mail without seeing the Bcc header.
+
+    With MAIL_DRY_RUN set, nothing is sent: the mail is saved instead (`save_dry_run`)."""
+    if is_dry_run():
+        return save_dry_run(message)
+
     recipients = {
         field: [address for _, address in getaddresses(message.get_all(header, []))]
         for field, header in (("ToAddresses", "To"), ("CcAddresses", "Cc"), ("BccAddresses", "Bcc"))
     }
     del message["Bcc"]
-    response = boto3.client("sesv2", region_name=SES_REGION).send_email(
+    response = boto3.client("sesv2", region_name=os.environ["AWS_DEFAULT_REGION"]).send_email(
         Destination={field: addresses for field, addresses in recipients.items() if addresses},
         Content={"Raw": {"Data": message.as_bytes()}},
     )
@@ -35,7 +84,7 @@ def send(message: EmailMessage) -> str:
 
 def message_id_header(ses_message_id: str) -> str:
     """The Message-ID header SES gives the mail it sends, for replies' In-Reply-To and References."""
-    return f"<{ses_message_id}@{SES_REGION}.amazonses.com>"
+    return f"<{ses_message_id}@{os.environ['AWS_DEFAULT_REGION']}.amazonses.com>"
 
 
 def new_message(sender: Address, to: str | Address, subject: str, text: str) -> EmailMessage:
@@ -68,7 +117,9 @@ def forwarded(raw: bytes, recipient: str | None, note: str) -> EmailMessage:
         "",
         note,
     ]
-    message = new_message(FORWARDER, OWNER_ADDRESS, f"Fwd: {original.get('Subject', '')}", "\n".join(lines))
+    message = new_message(
+        app_address("forwarder"), owner_address(), f"Fwd: {original.get('Subject', '')}", "\n".join(lines)
+    )
     if original.get("From"):
         message["Reply-To"] = original["From"]
     message.add_attachment(original)

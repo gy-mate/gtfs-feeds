@@ -6,6 +6,7 @@ from email.message import EmailMessage
 import openpyxl
 import pytest
 
+from depot_trips_gtfs.bkv import foi
 from depot_trips_gtfs.bkv.foi import (
     FoiRequests,
     MailServices,
@@ -104,7 +105,7 @@ def test_the_subject_and_body_name_the_period() -> None:
     assert subject(period) == "Kocsiszíni menetek rendje, 2026-11-13 – 2026-11-27"
     assert "megegyező formátumban) a 2026-11-13-tól 2026-11-27-ig tartó időszak egyes napjain" in body(period)
     assert body(period).startswith("Tisztelt Budapesti Közlekedési Zrt.!\n\nAz információs önrendelkezési jogról")
-    assert body(period).endswith("előre is köszönöm!\n\nÜdvözlettel:\nGyöngyösi Máté\n")
+    assert body(period).endswith("előre is köszönöm!\n\nÜdvözlettel:\nExample Name\n")
 
 
 def test_the_first_request_asks_for_the_next_30_days() -> None:
@@ -146,10 +147,16 @@ def test_replies_are_recorded_archived_and_forwarded_once() -> None:
     store.save(request("abc123", day(11, 17), day(12, 16)))
     services = Services(
         {
-            "s3://example-mail-bucket/FOI/BKV/inbox/1": received("abc123@bkv.gy-mate.hu", subject_text="Visszaigazolás"),
-            "s3://example-mail-bucket/FOI/BKV/inbox/2": received("abc123@bkv.gy-mate.hu", ("hibas.xlsx", b"not a workbook")),
-            "s3://example-mail-bucket/FOI/BKV/inbox/3": received("abc123@bkv.gy-mate.hu", ("menetek.xlsx", export_workbook())),
-            "s3://example-mail-bucket/FOI/BKV/inbox/4": received("zzz999@bkv.gy-mate.hu", subject_text="Hírlevél"),
+            "s3://example-mail-bucket/example/inbox/1": received(
+                "abc123@bkv.gy-mate.hu", subject_text="Visszaigazolás"
+            ),
+            "s3://example-mail-bucket/example/inbox/2": received(
+                "abc123@bkv.gy-mate.hu", ("hibas.xlsx", b"not a workbook")
+            ),
+            "s3://example-mail-bucket/example/inbox/3": received(
+                "abc123@bkv.gy-mate.hu", ("menetek.xlsx", export_workbook())
+            ),
+            "s3://example-mail-bucket/example/inbox/4": received("zzz999@bkv.gy-mate.hu", subject_text="Hírlevél"),
         }
     )
     requests = FoiRequests(store, services.mail_services(), clock=lambda: NOW)
@@ -159,7 +166,7 @@ def test_replies_are_recorded_archived_and_forwarded_once() -> None:
     requests.ingest_inbox()
     requests.forward_pending()
 
-    export_uri = "s3://example-public-bucket/BKV_depot-trips/FOI_ForTe-export_2026-11-17_2026-12-16.xlsx"
+    export_uri = "s3://example-public-bucket/example/export_2026-11-17_2026-12-16.xlsx"
     assert [mail.verdict for mail in store.mail()] == [
         "no_attachment",
         "invalid_export",
@@ -195,7 +202,7 @@ def test_the_first_request_goes_from_a_new_address_with_a_copy_to_the_owner() ->
 
     assert sent is not None and (sent.first_day, sent.last_day) == (day(11, 17), day(12, 16))
     message = services.sent[0]
-    assert message["From"] == f"Gyöngyösi Máté <{sent.token}@bkv.gy-mate.hu>"
+    assert message["From"] == f"Example Name <{sent.token}@bkv.gy-mate.hu>"
     assert message["To"] == "bkv@bkv.hu"
     assert message["Bcc"] == "owner@example.com"
     assert sent.ses_message_id == "ses-1"
@@ -216,7 +223,9 @@ def test_a_request_a_failed_run_left_unsent_is_sent_with_its_own_token() -> None
 def test_open_problems_are_logged_with_their_own_kinds(caplog: pytest.LogCaptureFixture) -> None:
     store = MemoryFoiStore()
     store.save(request("abc123", day(11, 17), day(12, 16)))
-    services = Services({"s3://example-mail-bucket/FOI/BKV/inbox/1": received("abc123@bkv.gy-mate.hu", ("x.xlsx", b"?"))})
+    services = Services(
+        {"s3://example-mail-bucket/example/inbox/1": received("abc123@bkv.gy-mate.hu", ("x.xlsx", b"?"))}
+    )
     late = NOW + datetime.timedelta(days=35)
     requests = FoiRequests(store, services.mail_services(), clock=lambda: late)
     requests.ingest_inbox()
@@ -229,3 +238,18 @@ def test_open_problems_are_logged_with_their_own_kinds(caplog: pytest.LogCapture
         "foi: invalid export for abc123",
         "foi: no reply to abc123",
     ]
+
+
+def test_a_mail_dry_run_is_a_dry_run_that_saves_the_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a database a real run would stop: MAIL_DRY_RUN alone makes it a dry run, which records nothing."""
+    saved: dict[str, bytes] = {}
+    monkeypatch.delenv("POSTGRES_HOST", raising=False)
+    monkeypatch.setattr(foi.storage, "list_uris", lambda uri: iter(()))
+    monkeypatch.setattr(foi.mail.storage, "upload_bytes", lambda data, uri, content_type: saved.__setitem__(uri, data))
+    monkeypatch.setattr(foi, "current_coverage", lambda gtfs: COVERAGE)
+
+    foi.run_foi(gtfs=None, dry_run=False)
+
+    [raw] = saved.values()
+    assert b"To: bkv@bkv.hu" in raw
+    assert b"Bcc: owner@example.com" in raw

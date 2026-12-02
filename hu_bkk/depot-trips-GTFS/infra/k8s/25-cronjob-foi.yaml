@@ -1,11 +1,14 @@
-# Every hour at :17: take in the mail SES stored for bkv.gy-mate.hu, forward it to owner@example.com, archive BKV's
-# exports, and send the FOI request that is due. Reading BKK's GTFS coverage takes a few kB of its zip.
+# Every hour at :17: take in the mail SES stored for MAIL_DOMAIN, forward it to MAIL_OWNER, archive BKV's exports,
+# and send the FOI request that is due. Reading BKK's GTFS coverage takes a few kB of its zip.
+# Suspended until going live (README); to see what one run would send, with MAIL_DRY_RUN=true:
+#   kubectl -n depot-trips-gtfs create job --from=cronjob/depot-trips-gtfs-foi foi-preview-1
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: depot-trips-gtfs-foi
   namespace: depot-trips-gtfs
 spec:
+  suspend: true
   schedule: "17 * * * *"
   timeZone: Europe/Budapest
   concurrencyPolicy: Forbid
@@ -23,6 +26,8 @@ spec:
               image: ${IMAGE}
               command: ["depot-trips-gtfs", "BKV", "foi"]
               envFrom:
+                - configMapRef:
+                    name: depot-trips-gtfs
                 - secretRef:
                     name: depot-trips-gtfs
               resources:

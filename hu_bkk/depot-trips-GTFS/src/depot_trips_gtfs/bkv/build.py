@@ -3,6 +3,7 @@
 import datetime
 import json
 import logging
+import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,10 +22,6 @@ from depot_trips_gtfs.storage import upload as upload_file
 
 logger = logging.getLogger(__name__)
 
-BKK_GTFS_URL = "https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip"
-SHEET_URI = "s3://example-public-bucket/BKV/Kocsisz ni menetek 2026.10.30.xlsx"
-FEED_URI = "s3://example-public-bucket/gtfs_hu_bkv_depot-trips.zip"
-INDEX_URI = "s3://example-public-bucket/rt/hu_bkv_depot-trips/depot-trips.json"
 FEED_NAME = "gtfs_hu_bkv_depot-trips.zip"
 INDEX_NAME = "depot-trips.json"
 
@@ -84,13 +81,17 @@ def build_and_upload(gtfs: str | None, sheet: str | None, out_dir: Path | None, 
     """Fetch BKK's feed and the sheet where no local file is given, build, and upload when asked."""
     with tempfile.TemporaryDirectory() as downloads:
         downloads_dir = Path(downloads)
-        gtfs_path = Path(gtfs) if gtfs else download_http(BKK_GTFS_URL, downloads_dir / "budapest_gtfs.zip")
-        sheet_path = local_copy(sheet or SHEET_URI, downloads_dir / "sheet.xlsx")
+        gtfs_path = (
+            Path(gtfs) if gtfs else download_http(os.environ["BKK_GTFS_URL"], downloads_dir / "budapest_gtfs.zip")
+        )
+        sheet_uri = f"s3://{os.environ['PUBLIC_BUCKET']}/{os.environ['BKV_SHEET_KEY']}"
+        sheet_path = local_copy(sheet or sheet_uri, downloads_dir / "sheet.xlsx")
         result = build(gtfs_path, sheet_path, out_dir or downloads_dir / "out")
 
         if upload:
-            upload_file(result.feed_path, FEED_URI, "application/zip")
-            upload_file(result.index_path, INDEX_URI, "application/json")
+            public_bucket = os.environ["PUBLIC_BUCKET"]
+            upload_file(result.feed_path, f"s3://{public_bucket}/{os.environ['FEED_KEY']}", "application/zip")
+            upload_file(result.index_path, f"s3://{public_bucket}/{os.environ['INDEX_KEY']}", "application/json")
 
         return result
 

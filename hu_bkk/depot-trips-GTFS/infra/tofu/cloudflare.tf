@@ -54,7 +54,7 @@ resource "cloudflare_dns_record" "mail_mx" {
   zone_id  = var.cloudflare_zone_id
   name     = var.mail_domain
   type     = "MX"
-  content  = "inbound-smtp.${var.aws_region}.amazonaws.com"
+  content  = "inbound-smtp.${local.region}.amazonaws.com"
   priority = 10
   ttl      = 300
   proxied  = false

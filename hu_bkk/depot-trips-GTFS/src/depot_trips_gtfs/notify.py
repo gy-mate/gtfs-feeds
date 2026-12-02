@@ -16,7 +16,6 @@ import threading
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from email.headerregistry import Address
 from email.message import EmailMessage
 from logging.handlers import QueueHandler, QueueListener
 from typing import Protocol
@@ -29,8 +28,7 @@ from depot_trips_gtfs.database import ErrorEpisode, engine_from_environment, ses
 
 logger = logging.getLogger(__name__)
 
-APP_NAME = "depot-trips-GTFS"
-REPORTER = Address(APP_NAME, "depot-trips-gtfs", mail.MAIL_DOMAIN)
+REPORTER_LOCAL_PART = "depot-trips-gtfs"
 QUIET_BEFORE_RESOLVED = {"realtime": datetime.timedelta(hours=1)}
 QUIET_CHECK_SECONDS = 60
 SUBJECT_MESSAGE_LENGTH = 120
@@ -162,7 +160,9 @@ class ErrorReporter:
         if episode.traceback:
             lines += ["", episode.traceback]
 
-        return mail.new_message(REPORTER, self.recipient, _subject(episode), "\n".join(lines))
+        return mail.new_message(
+            mail.app_address(REPORTER_LOCAL_PART), self.recipient, _subject(episode), "\n".join(lines)
+        )
 
     def _resolution_mail(self, episode: ErrorEpisode) -> EmailMessage:
         assert episode.report_ses_message_id is not None and episode.resolved_at is not None
@@ -174,7 +174,9 @@ class ErrorReporter:
             f"Resolved: {_local_time(episode.resolved_at)}",
             f"Occurrences: {episode.occurrences}",
         ]
-        message = mail.new_message(REPORTER, self.recipient, f"Re: {_subject(episode)}", "\n".join(lines))
+        message = mail.new_message(
+            mail.app_address(REPORTER_LOCAL_PART), self.recipient, f"Re: {_subject(episode)}", "\n".join(lines)
+        )
         message["In-Reply-To"] = mail.message_id_header(episode.report_ses_message_id)
         message["References"] = mail.message_id_header(episode.report_ses_message_id)
 
@@ -296,7 +298,7 @@ def _subject(episode: ErrorEpisode) -> str:
     if len(first_line) > SUBJECT_MESSAGE_LENGTH:
         first_line = first_line[: SUBJECT_MESSAGE_LENGTH - 1] + "…"
 
-    return f"[{APP_NAME}] {episode.command}: {first_line}"
+    return f"[{mail.APP_NAME}] {episode.command}: {first_line}"
 
 
 def _local_time(moment: datetime.datetime) -> str:

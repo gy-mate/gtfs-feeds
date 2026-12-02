@@ -4,13 +4,16 @@
 
 data "aws_caller_identity" "current" {}
 
+# AWS_DEFAULT_REGION, as the provider read it.
+data "aws_region" "current" {}
+
 locals {
   account_id    = data.aws_caller_identity.current.account_id
-  inbox_prefix  = "FOI/BKV/inbox/"
+  region        = data.aws_region.current.region
   rule_set_name = "depot-trips-gtfs"
-  rule_name     = "bkv-foi-inbox"
+  rule_name     = "foi-inbox"
   # Built from the names, not the rule: SES checks it may write to the bucket before it creates the rule.
-  rule_arn = "arn:aws:ses:${var.aws_region}:${local.account_id}:receipt-rule-set/${local.rule_set_name}:receipt-rule/${local.rule_name}"
+  rule_arn = "arn:aws:ses:${local.region}:${local.account_id}:receipt-rule-set/${local.rule_set_name}:receipt-rule/${local.rule_name}"
 }
 
 resource "aws_sesv2_email_identity" "mail" {
@@ -40,6 +43,30 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "mail" {
   }
 }
 
+# The app's private files: database backups and the mail a dry run would have sent.
+resource "aws_s3_bucket" "private" {
+  bucket = var.private_bucket
+}
+
+resource "aws_s3_bucket_public_access_block" "private" {
+  bucket = aws_s3_bucket.private.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "private" {
+  bucket = aws_s3_bucket.private.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
 resource "aws_s3_bucket_policy" "mail" {
   bucket = aws_s3_bucket.mail.id
 
@@ -50,7 +77,7 @@ resource "aws_s3_bucket_policy" "mail" {
       Effect    = "Allow"
       Principal = { Service = "ses.amazonaws.com" }
       Action    = "s3:PutObject"
-      Resource  = "${aws_s3_bucket.mail.arn}/${local.inbox_prefix}*"
+      Resource  = "${aws_s3_bucket.mail.arn}/${var.foi_inbox_prefix}*"
       Condition = {
         StringEquals = { "AWS:SourceAccount" = local.account_id }
         StringLike   = { "AWS:SourceArn" = local.rule_arn }
@@ -81,7 +108,7 @@ resource "aws_ses_receipt_rule" "foi_inbox" {
 
   s3_action {
     bucket_name       = aws_s3_bucket.mail.id
-    object_key_prefix = local.inbox_prefix
+    object_key_prefix = var.foi_inbox_prefix
     position          = 1
   }
 
@@ -106,13 +133,29 @@ resource "aws_iam_user_policy" "app_mail" {
         Effect    = "Allow"
         Action    = "s3:ListBucket"
         Resource  = aws_s3_bucket.mail.arn
-        Condition = { StringLike = { "s3:prefix" = ["${local.inbox_prefix}*"] } }
+        Condition = { StringLike = { "s3:prefix" = ["${var.foi_inbox_prefix}*"] } }
       },
       {
         Sid      = "ReadTheInbox"
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = "${aws_s3_bucket.mail.arn}/${local.inbox_prefix}*"
+        Resource = "${aws_s3_bucket.mail.arn}/${var.foi_inbox_prefix}*"
+      },
+      {
+        Sid       = "ListThePrivateFiles"
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = aws_s3_bucket.private.arn
+        Condition = { StringLike = { "s3:prefix" = ["${var.backup_prefix}*", "${var.mail_dry_run_prefix}*"] } }
+      },
+      {
+        Sid    = "WriteBackupsAndDryRunMail"
+        Effect = "Allow"
+        Action = ["s3:GetObject", "s3:PutObject"]
+        Resource = [
+          "${aws_s3_bucket.private.arn}/${var.backup_prefix}*",
+          "${aws_s3_bucket.private.arn}/${var.mail_dry_run_prefix}*",
+        ]
       },
     ]
   })

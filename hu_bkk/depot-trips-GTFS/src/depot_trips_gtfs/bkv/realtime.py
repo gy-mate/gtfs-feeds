@@ -2,10 +2,8 @@
 
 import os
 
-from depot_trips_gtfs.bkv.build import INDEX_URI
 from depot_trips_gtfs.realtime.server import RealtimeConfig
 
-BKK_REALTIME_URL = "https://go.bkk.hu/api/query/v1/ws/gtfs-rt/full/{feed}.pb?key={key}"
 FEED_PATHS = (
     "/rt/hu_bkv_depot-trips/TripUpdates.pb",
     # The same, under the path CloudFront forwards from gy-mate.hu/gtfs/rt/….
@@ -15,14 +13,13 @@ TIMEZONE = "Europe/Budapest"
 
 
 def realtime_config(index_location: str | None) -> RealtimeConfig:
-    key = os.environ.get("BKK_API_KEY")
-    if not key:
-        raise SystemExit("Set BKK_API_KEY to a go.bkk.hu API key")
+    key = os.environ["BKK_API_KEY"]
+    realtime_url = os.environ["BKK_REALTIME_URL"]
 
     return RealtimeConfig(
-        trip_updates_url=BKK_REALTIME_URL.format(feed="TripUpdates", key=key),
-        vehicle_positions_url=BKK_REALTIME_URL.format(feed="VehiclePositions", key=key),
-        index_location=index_location or INDEX_URI,
+        trip_updates_url=realtime_url.format(feed="TripUpdates", key=key),
+        vehicle_positions_url=realtime_url.format(feed="VehiclePositions", key=key),
+        index_location=index_location or f"s3://{os.environ['PUBLIC_BUCKET']}/{os.environ['INDEX_KEY']}",
         feed_paths=FEED_PATHS,
         timezone=TIMEZONE,
     )

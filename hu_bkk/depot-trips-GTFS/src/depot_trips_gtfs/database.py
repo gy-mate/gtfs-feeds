@@ -88,7 +88,7 @@ def engine_from_environment() -> Engine | None:
         username=os.environ["POSTGRES_USER"],
         password=os.environ["POSTGRES_PASSWORD"],
         host=host,
-        port=int(os.environ.get("POSTGRES_PORT", "5432")),
+        port=int(os.environ["POSTGRES_PORT"]),
         database=os.environ["POSTGRES_DB"],
     )
 

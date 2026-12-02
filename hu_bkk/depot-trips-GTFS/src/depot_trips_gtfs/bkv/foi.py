@@ -1,14 +1,16 @@
 """Freedom-of-information requests to BKV for its depot runs: when to ask, for which days, and what comes back.
 
-Each request goes from its own address, `<token>@bkv.gy-mate.hu`. The first asks for the next 30 days; each valid
-reply (an .xlsx export of the runs) brings a request for the 15 days after the last ones asked for. No request asks
-for days the latest BKK GTFS doesn't cover. Mail to the subdomain lands in S3; every mail is forwarded to the owner.
+Each request goes from its own address, `<token>@<MAIL_DOMAIN>`, to FOI_RECIPIENT. The first asks for the next 30
+days; each valid reply (an .xlsx export of the runs) brings a request for the 15 days after the last ones asked for.
+No request asks for days the latest BKK GTFS doesn't cover. Mail to the subdomain lands in `inbox_uri()`; every mail
+is forwarded to MAIL_OWNER.
 """
 
 import csv
 import datetime
 import io
 import logging
+import os
 import secrets
 import string
 import tempfile
@@ -23,7 +25,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Engine, select
 
 from depot_trips_gtfs import mail, storage
-from depot_trips_gtfs.bkv.build import BKK_GTFS_URL
 from depot_trips_gtfs.bkv.sheet import read_runs
 from depot_trips_gtfs.database import (
     FoiRequest,
@@ -38,10 +39,6 @@ from depot_trips_gtfs.notify import utc_now
 
 logger = logging.getLogger(__name__)
 
-RECIPIENT = "bkv@bkv.hu"
-SENDER_NAME = "Gyöngyösi Máté"
-INBOX_URI = "s3://example-mail-bucket/FOI/BKV/inbox/"
-EXPORT_URI = "s3://example-public-bucket/BKV_depot-trips/FOI_ForTe-export_{first}_{last}.xlsx"
 EXPORT_SUFFIX = ".xlsx"
 
 FIRST_PERIOD_DAYS = 30
@@ -92,7 +89,7 @@ jogosult a személyazonosság ellenőrzésére sem.
 Segítő együttműködésüket és munkájukat előre is köszönöm!
 
 Üdvözlettel:
-Gyöngyösi Máté
+{sender_name}
 """
 
 
@@ -139,12 +136,20 @@ def subject(period: Period) -> str:
 
 def body(period: Period) -> str:
     return BODY.format(
-        first=period.first.isoformat(), from_suffix=from_suffix(period.first), last=period.last.isoformat()
+        first=period.first.isoformat(),
+        from_suffix=from_suffix(period.first),
+        last=period.last.isoformat(),
+        sender_name=os.environ["FOI_SENDER_NAME"],
     )
 
 
+def inbox_uri() -> str:
+    """Where SES stores the mail it receives for MAIL_DOMAIN."""
+    return f"s3://{os.environ['MAIL_BUCKET']}/{os.environ['FOI_INBOX_PREFIX']}"
+
+
 def address_of(token: str) -> str:
-    return f"{token}@{mail.MAIL_DOMAIN}"
+    return f"{token}@{mail.mail_domain()}"
 
 
 def new_token(used: set[str], choose: Callable[[str], str] = secrets.choice) -> str:
@@ -157,9 +162,12 @@ def new_token(used: set[str], choose: Callable[[str], str] = secrets.choice) -> 
 def request_message(request: FoiRequest) -> EmailMessage:
     period = Period(request.first_day, request.last_day)
     message = mail.new_message(
-        Address(SENDER_NAME, request.token, mail.MAIL_DOMAIN), RECIPIENT, subject(period), body(period)
+        Address(os.environ["FOI_SENDER_NAME"], request.token, mail.mail_domain()),
+        os.environ["FOI_RECIPIENT"],
+        subject(period),
+        body(period),
     )
-    message["Bcc"] = mail.OWNER_ADDRESS
+    message["Bcc"] = mail.owner_address()
 
     return message
 
@@ -330,7 +338,7 @@ class FoiRequests:
 
     def _record(self, uri: str, raw: bytes, requests_by_token: dict[str, FoiRequest]) -> ReceivedMail:
         message = mail.parse(raw)
-        recipients = mail.addresses_of(message, mail.MAIL_DOMAIN)
+        recipients = mail.addresses_of(message, mail.mail_domain())
         request = next(
             (requests_by_token[a.split("@")[0]] for a in recipients if a.split("@")[0] in requests_by_token), None
         )
@@ -368,7 +376,10 @@ class FoiRequests:
                 continue
 
             assert isinstance(payload, bytes)
-            export_uri = EXPORT_URI.format(first=request.first_day.isoformat(), last=request.last_day.isoformat())
+            export_key = os.environ["FOI_EXPORT_KEY"].format(
+                first=request.first_day.isoformat(), last=request.last_day.isoformat()
+            )
+            export_uri = f"s3://{os.environ['PUBLIC_BUCKET']}/{export_key}"
             self.services.archive(payload, export_uri)
             request.export_uri = export_uri
             request.replied_at = request.replied_at or received.received_at
@@ -419,7 +430,7 @@ def current_coverage(gtfs: Path | None) -> tuple[datetime.date, datetime.date]:
     if gtfs is not None:
         return GtfsArchive(gtfs).coverage()
 
-    feed_info = storage.read_zip_member_http(BKK_GTFS_URL, "feed_info.txt").decode("utf-8-sig")
+    feed_info = storage.read_zip_member_http(os.environ["BKK_GTFS_URL"], "feed_info.txt").decode("utf-8-sig")
     row = next(csv.DictReader(io.StringIO(feed_info)))
 
     return parse_date(row["feed_start_date"]), parse_date(row["feed_end_date"])
@@ -433,7 +444,10 @@ def aws_services() -> MailServices:
             storage.upload(path, uri, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     return MailServices(
-        list_inbox=lambda: storage.list_uris(INBOX_URI), read=storage.read_bytes, archive=archive, send=mail.send
+        list_inbox=lambda: storage.list_uris(inbox_uri()),
+        read=storage.read_bytes,
+        archive=archive,
+        send=mail.send,
     )
 
 
@@ -442,7 +456,7 @@ def dry_run_services() -> MailServices:
 
     def list_inbox() -> Iterable[str]:
         try:
-            return list(storage.list_uris(INBOX_URI))
+            return list(storage.list_uris(inbox_uri()))
         except Exception as error:
             logger.warning("Can't list the inbox (%s); going on without it", error)
 
@@ -456,16 +470,22 @@ def dry_run_services() -> MailServices:
         text = message.get_body(("plain",))
         print(f"Would send:\n{headers}\n\n{text.get_content() if text else ''}")
 
-        return "dry-run"
+        return mail.save_dry_run(message) if mail.is_dry_run() else "dry-run"
 
     return MailServices(list_inbox=list_inbox, read=storage.read_bytes, archive=archive, send=send)
 
 
 def run_foi(gtfs: Path | None, dry_run: bool) -> None:
-    """One run: take in new mail, forward it, report open problems, and send the request that is due."""
+    """One run: take in new mail, forward it, report open problems, and send the request that is due.
+
+    With MAIL_DRY_RUN set, it is a dry run too: nothing it 'sent' is recorded, so going live sends it for real."""
+    dry_run = dry_run or mail.is_dry_run()
     engine = engine_from_environment()
     if engine is None and not dry_run:
         raise SystemExit("FOI requests keep their state in PostgreSQL: set POSTGRES_HOST and its siblings")
+
+    if engine is not None:
+        upgrade(engine)
 
     store: FoiStore
     if dry_run:
@@ -474,7 +494,6 @@ def run_foi(gtfs: Path | None, dry_run: bool) -> None:
         services = dry_run_services()
     else:
         assert engine is not None
-        upgrade(engine)
         store = DatabaseFoiStore(engine)
         services = aws_services()
 
