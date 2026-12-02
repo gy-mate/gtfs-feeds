@@ -32,6 +32,22 @@ def main() -> None:
     review.add_argument("--sheet", type=Path, required=True, help="BKV's Kocsiszíni menetek workbook")
     review.add_argument("--out", type=Path, required=True, help="JSON report to write")
 
+    verify = bkv_commands.add_parser(
+        "verify-paths", help="compare the runs' paths with trams seen in recorded VehiclePositions snapshots"
+    )
+    verify.add_argument("--gtfs", type=Path, required=True, help="BKK's GTFS Schedule zip the sheet's paths run on")
+    verify.add_argument("--sheet", type=Path, required=True, help="BKV's Kocsiszíni menetek workbook")
+    verify.add_argument(
+        "--observed-gtfs", type=Path, required=True, help="BKK's GTFS Schedule zip valid while the snapshots were taken"
+    )
+    verify.add_argument(
+        "--snapshots",
+        type=Path,
+        required=True,
+        help="directory of VehiclePositions-*.pb and Alerts-*.pb snapshots, named so they sort by time",
+    )
+    verify.add_argument("--out", type=Path, required=True, help="JSON report to write")
+
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -55,3 +71,8 @@ def main() -> None:
         from depot_trips_gtfs.bkv.review import review_paths
 
         review_paths(arguments.gtfs, arguments.sheet, arguments.out)
+
+    elif arguments.command == "verify-paths":
+        from depot_trips_gtfs.bkv.verify import verify_paths
+
+        verify_paths(arguments.gtfs, arguments.sheet, arguments.observed_gtfs, arguments.snapshots, arguments.out)

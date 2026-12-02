@@ -25,7 +25,8 @@ class GateStop:
 class Depot:
     """`track_joins` are the stops the depot's tracks lead to; when empty, the nearest stops are assumed.
     Passengers can't get on or off at most depot gates; `passengers_use_gate` marks the ones where they can, and
-    `pull_ins_alight_at_gate_from` the stops from which pull-ins let passengers off at the gate."""
+    `pull_ins_alight_at_gate_from` the stops from which pull-ins let passengers off at the gate. `osm_area` is the
+    OSM way or relation of the depot's grounds, as "way/<id>" or "relation/<id>"."""
 
     name: str
     gate: GateStop | None = None
@@ -33,6 +34,7 @@ class Depot:
     track_joins: tuple[str, ...] = ()
     passengers_use_gate: bool = False
     pull_ins_alight_at_gate_from: tuple[str, ...] = ()
+    osm_area: str = ""
 
 
 # Keyed by the sheet's depot code. A depot either has a gate stop in BKK's feed, or an OSM node whose ref:bkk becomes
@@ -44,37 +46,58 @@ DEPOTS = {
         track_joins=("F02031", "F02029", "F01905", "F01903", "F01902", "F01904", "008802"),
         # Pull-ins from the south, via Savoya Park or Budafoki elágazás, let passengers off at the gate.
         pull_ins_alight_at_gate_from=("008802", "F01902", "F01903", "F01904", "F01905"),
+        osm_area="way/34155674",
     ),
     "003108": Depot(
         "Kelenföld kocsiszín",
         gate=GateStop("009639", "Kelenföld kocsiszín (Csóka kapu)", 47.470139, 19.027137),
         track_joins=("F02038", "F02039", "F02040", "F02042"),
+        osm_area="way/228345179",
     ),
-    "003109": Depot("Szépilona kocsiszín", osm_node_id=647103844, track_joins=("008731", "F00167", "008003")),
-    "003110": Depot("Zugló kocsiszín", osm_node_id=1356382131, track_joins=("F02832", "F02831", "F02814", "F02967")),
+    "003109": Depot(
+        "Szépilona kocsiszín",
+        osm_node_id=647103844,
+        track_joins=("008731", "F00167", "008003"),
+        osm_area="relation/19682583",
+    ),
+    "003110": Depot(
+        "Zugló kocsiszín",
+        osm_node_id=1356382131,
+        track_joins=("F02832", "F02831", "F02814", "F02967"),
+        osm_area="way/95352740",
+    ),
     "003111": Depot(
         "Baross kocsiszín",
         gate=GateStop("047875", "Orczy tér (Baross kocsiszín)", 47.489544, 19.090388),
         # Its tracks lead out onto Orczy tér and, along Dobozi utca, to Teleki László tér.
         track_joins=("044301", "F01219", "F01220", "050135", "F01330"),
         passengers_use_gate=True,
+        osm_area="way/95352710",
     ),
     "003112": Depot(
         "Angyalföld kocsiszín",
         gate=GateStop("009646", "Angyalföld kocsiszín (Pozsonyi kapu)", 47.551014, 19.091714),
         track_joins=("091816", "091817", "F00822", "F00823"),
+        osm_area="relation/3928032",
     ),
     "003113": Depot(
         "Száva kocsiszín",
         gate=GateStop("044127", "Száva kocsiszín", 47.466395, 19.123091),
         track_joins=("F01461", "F03930"),
+        osm_area="relation/3958740",
     ),
     "003114": Depot(
         "Hungária kocsiszín",
         osm_node_id=1103805367,
         track_joins=("008262", "F01271", "F01275", "F01278", "F01279"),
+        osm_area="way/95352627",
     ),
-    "003115": Depot("Ferencváros kocsiszín", osm_node_id=11774461000, track_joins=("F01502", "F01503")),
+    "003115": Depot(
+        "Ferencváros kocsiszín",
+        osm_node_id=11774461000,
+        track_joins=("F01502", "F01503"),
+        osm_area="way/228380599",
+    ),
 }
 DEPOT_CODE_PREFIX = "0031"
 
