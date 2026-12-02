@@ -1,0 +1,91 @@
+# The app's state: the FOI requests, the mail they received, and the error episodes. Reachable from outside on port
+# 5432 of the ingress load balancer (ingress-nginx's tcp.5432 stream, as in permits), but only with the password:
+# scram-sha-256 is enforced for every host.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: depot-trips-gtfs-db
+  namespace: depot-trips-gtfs
+type: Opaque
+stringData:
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+  POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: depot-trips-gtfs-db
+  namespace: depot-trips-gtfs
+spec:
+  clusterIP: None
+  selector:
+    app: depot-trips-gtfs-db
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+# The target of ingress-nginx's TCP stream for port 5432.
+apiVersion: v1
+kind: Service
+metadata:
+  name: depot-trips-gtfs-db-public
+  namespace: depot-trips-gtfs
+spec:
+  type: ClusterIP
+  selector:
+    app: depot-trips-gtfs-db
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: depot-trips-gtfs-db
+  namespace: depot-trips-gtfs
+spec:
+  serviceName: depot-trips-gtfs-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: depot-trips-gtfs-db
+  template:
+    metadata:
+      labels:
+        app: depot-trips-gtfs-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18
+          envFrom:
+            - secretRef:
+                name: depot-trips-gtfs-db
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "${POSTGRES_USER}"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+  # Hetzner's smallest volume.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: hcloud-volumes
+        resources:
+          requests:
+            storage: 10Gi

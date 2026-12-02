@@ -1,0 +1,33 @@
+# gtfs.gy-mate.hu/rt/hu_bkv_depot-trips/TripUpdates.pb, and the same under /gtfs/rt/ for CloudFront's
+# gy-mate.hu/gtfs/rt/* behaviour.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: depot-trips-gtfs
+  namespace: depot-trips-gtfs
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - ${TF_VAR_hostname}
+      secretName: depot-trips-gtfs-tls
+  rules:
+    - host: ${TF_VAR_hostname}
+      http:
+        paths:
+          - path: /rt/hu_bkv_depot-trips
+            pathType: Prefix
+            backend:
+              service:
+                name: depot-trips-gtfs-realtime
+                port:
+                  number: 8000
+          - path: /gtfs/rt/hu_bkv_depot-trips
+            pathType: Prefix
+            backend:
+              service:
+                name: depot-trips-gtfs-realtime
+                port:
+                  number: 8000

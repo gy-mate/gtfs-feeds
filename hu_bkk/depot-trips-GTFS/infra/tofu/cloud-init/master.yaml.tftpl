@@ -1,0 +1,21 @@
+#cloud-config
+
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: "0600"
+    content: |
+      token: ${k3s_token}
+      # ingress-nginx and the Hetzner cloud controller replace these.
+      disable:
+        - traefik
+        - servicelb
+      disable-cloud-controller: true
+      node-ip: 10.0.0.2
+      # The API certificate names only the node's own IPs otherwise; kubectl connects on the public one.
+      tls-san:
+        - ${public_ip}
+      kubelet-arg:
+        - cloud-provider=external
+
+runcmd:
+  - curl -sfL https://get.k3s.io | sh -s - server
