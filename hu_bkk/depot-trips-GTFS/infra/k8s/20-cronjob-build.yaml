@@ -1,0 +1,35 @@
+# Every hour at :51: BKK's current feed and BKV's sheet in, gtfs_hu_bkv_depot-trips.zip and the realtime index out,
+# both to S3. A run reads BKK's 470 MB stop_times.txt streaming and peaks around 500 MB.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: depot-trips-gtfs-build
+  namespace: depot-trips-gtfs
+spec:
+  schedule: "51 * * * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: build
+              image: ${IMAGE}
+              command: ["depot-trips-gtfs", "BKV", "build", "--upload"]
+              envFrom:
+                - configMapRef:
+                    name: depot-trips-gtfs
+                - secretRef:
+                    name: depot-trips-gtfs
+              resources:
+                requests:
+                  cpu: 500m
+                  memory: 768Mi
+                limits:
+                  memory: 1536Mi

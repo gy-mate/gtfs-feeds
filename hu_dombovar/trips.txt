@@ -1,0 +1,238 @@
+trip_id,route_id,shape_id,service_id,trip_headsign,direction_id,trip_short_name,block_id,wheelchair_accessible,bikes_allowed,cars_allowed
+4-M-831-510,100,4,M,TESCO - MÁV-pályaudvar,1,,,0,0,2
+3-M-98-825,100,3,M,TESCO - Újdombóvár,0,,,0,0,2
+4-M-1031-511,100,4,M,TESCO - MÁV-pályaudvar,1,,,0,0,2
+3-M-1116-826,100,3,M,TESCO - Újdombóvár,0,,,0,0,2
+4-M-1241-512,100,4,M,TESCO - MÁV-pályaudvar,1,,,0,0,2
+3-M-138-827,100,3,M,TESCO - Újdombóvár,0,,,0,0,2
+4-M-1440-513,100,4,M,TESCO - MÁV-pályaudvar,1,,,0,0,2
+3-M-158-828,100,3,M,TESCO - Újdombóvár,0,,,0,0,2
+4-M-1631-514,100,4,M,TESCO - MÁV-pályaudvar,1,,,0,0,2
+3-M-172-496,100,3,M,TESCO - Újdombóvár,0,,,0,0,2
+4-SZ-831-515,100,4,SZ,TESCO - MÁV-pályaudvar,1,,,0,0,2
+15-SZ-90-501,100,15,SZ,TESCO - Újdombóvár,0,,,0,0,2
+4-SZ-1031-516,100,4,SZ,TESCO - MÁV-pályaudvar,1,,,0,0,2
+4-SZ-1241-517,100,4,SZ,TESCO - MÁV-pályaudvar,1,,,0,0,2
+15-SZ-137-829,100,15,SZ,TESCO - Újdombóvár,0,,,0,0,2
+4-SZ-1440-518,100,4,SZ,TESCO - MÁV-pályaudvar,1,,,0,0,2
+15-SZ-157-830,100,15,SZ,TESCO - Újdombóvár,0,,,0,0,2
+4-SZ-1631-519,100,4,SZ,TESCO - MÁV-pályaudvar,1,,,0,0,2
+3-SZ-172-495,100,3,SZ,TESCO - Újdombóvár,0,,,0,0,2
+4-V-831-168,100,4,V,TESCO - MÁV-pályaudvar,1,,,0,0,2
+15-V-90-183,100,15,V,TESCO - Újdombóvár,0,,,0,0,2
+4-V-1031-169,100,4,V,TESCO - MÁV-pályaudvar,1,,,0,0,2
+4-V-1241-170,100,4,V,TESCO - MÁV-pályaudvar,1,,,0,0,2
+15-V-137-831,100,15,V,TESCO - Újdombóvár,0,,,0,0,2
+4-V-1440-171,100,4,V,TESCO - MÁV-pályaudvar,1,,,0,0,2
+15-V-157-832,100,15,V,TESCO - Újdombóvár,0,,,0,0,2
+4-V-1631-172,100,4,V,TESCO - MÁV-pályaudvar,1,,,0,0,2
+3-V-172-150,100,3,V,TESCO - Újdombóvár,0,,,0,0,2
+68-M-60-836,120,68,M,Hunyadi tér - MÁV-pályaudvar,1,,,0,0,2
+36-M-655-833,120,36,M,Kórház - Újdombóvár,0,,,0,0,2
+61-M-735-196,120,61,M,Kórház - Petőfi tér - Újdombóvár - VIESSMANN,0,,,0,0,2
+38-M-87-197,120,38,M,Hunyadi tér,1,,,0,0,2
+60-M-1535-484,120,60,M,Kórház - Petőfi tér - Újdombóvár,0,,,0,0,2
+68-M-1535-837,120,68,M,Hunyadi tér - MÁV-pályaudvar,1,,,0,0,2
+59-M-167-195,120,59,M,Hunyadi tér - MÁV-pályaudvar - Szőlőhegy,0,,,0,0,2
+68-M-1835-838,120,68,M,Hunyadi tér - MÁV-pályaudvar,1,,,0,0,2
+36-SZ-60-520,120,36,SZ,Kórház - Újdombóvár,0,,,0,0,2
+41-SZ-1835-834,120,41,SZ,Kórház - Újdombóvár,0,,,0,0,2
+36-V-60-188,120,36,V,Kórház - Újdombóvár,0,,,0,0,2
+41-V-1835-835,120,41,V,Kórház - Újdombóvár,0,,,0,0,2
+64-M-519-839,200,64,M,Muskátli utca,0,,,0,0,2
+22-M-519-796,200,22,M,MÁV-pályaudvar,1,,,0,0,2
+65-M-614-843,200,65,M,Hunyadi tér - Muskátli utca,0,,,0,0,2
+66-M-614-847,200,66,M,Hunyadi tér - MÁV-pályaudvar,1,,,0,0,2
+22-M-721-848,200,22,M,MÁV-pályaudvar,1,,,0,0,2
+64-M-90-840,200,64,M,Muskátli utca,0,,,0,0,2
+65-M-118-844,200,65,M,Hunyadi tér - Muskátli utca,0,,,0,0,2
+64-M-131-841,200,64,M,Muskátli utca,0,,,0,0,2
+64-M-150-842,200,64,M,Muskátli utca,0,,,0,0,2
+20-SZ-110-845,200,20,SZ,Hunyadi tér,0,,,0,0,2
+20-SZ-130-785,200,20,SZ,Hunyadi tér,0,,,0,0,2
+20-SZ-150-786,200,20,SZ,Hunyadi tér,0,,,0,0,2
+20-V-953-792,200,20,V,Hunyadi tér,0,,,0,0,2
+20-V-110-846,200,20,V,Hunyadi tér,0,,,0,0,2
+22-V-1115-7,200,22,V,MÁV-pályaudvar,1,,,0,0,2
+20-V-130-794,200,20,V,Hunyadi tér,0,,,0,0,2
+20-V-150-795,200,20,V,Hunyadi tér,0,,,0,0,2
+23-M-52-798,220,23,M,Hunyadi tér,0,,,0,0,2
+23-M-527-799,220,23,M,Hunyadi tér,0,,,0,0,2
+67-M-555-850,220,67,M,Hunyadi tér - Muskátli utca,0,,,0,0,2
+67-M-1345-851,220,67,M,Hunyadi tér - Muskátli utca,0,,,0,0,2
+24-M-2015-547,220,24,M,MÁV-pályaudvar,1,,,0,0,2
+23-SZ-535-777,220,23,SZ,Hunyadi tér,0,,,0,0,2
+23-SZ-1123-849,220,23,SZ,Hunyadi tér,0,,,0,0,2
+24-SZ-1215-335,220,24,SZ,MÁV-pályaudvar,1,,,0,0,2
+23-SZ-1345-778,220,23,SZ,Hunyadi tér,0,,,0,0,2
+24-SZ-2015-336,220,24,SZ,MÁV-pályaudvar,1,,,0,0,2
+23-V-535-346,220,23,V,Hunyadi tér,0,,,0,0,2
+24-V-101-546,220,24,V,MÁV-pályaudvar,1,,,0,0,2
+23-V-1123-347,220,23,V,Hunyadi tér,0,,,0,0,2
+23-V-1345-348,220,23,V,Hunyadi tér,0,,,0,0,2
+24-V-2015-852,220,24,V,MÁV-pályaudvar,1,,,0,0,2
+63-M-535-440,300,63,M,VIESSMANN - Gunaras,0,,,0,0,2
+28-M-550-577,300,28,M,Hunyadi tér,1,,,0,0,2
+25-M-630-548,300,25,M,Gunaras,0,,,0,0,2
+62-M-650-857,300,62,M,Tüske - Petőfi tér - Hunyadi tér,1,,,0,0,2
+25-M-720-549,300,25,M,Gunaras,0,,,0,0,2
+32-M-735-858,300,32,M,Tüske - Hunyadi tér,1,,,0,0,2
+25-M-845-550,300,25,M,Gunaras,0,,,0,0,2
+28-M-90-579,300,28,M,Hunyadi tér,1,,,0,0,2
+25-M-945-551,300,25,M,Gunaras,0,,,0,0,2
+28-M-100-580,300,28,M,Hunyadi tér,1,,,0,0,2
+25-M-1145-552,300,25,M,Gunaras,0,,,0,0,2
+28-M-120-581,300,28,M,Hunyadi tér,1,,,0,0,2
+25-M-1350-553,300,25,M,Gunaras,0,,,0,0,2
+28-M-148-582,300,28,M,Hunyadi tér,1,,,0,0,2
+25-M-1545-554,300,25,M,Gunaras,0,,,0,0,2
+28-M-160-583,300,28,M,Hunyadi tér,1,,,0,0,2
+25-M-1745-555,300,25,M,Gunaras,0,,,0,0,2
+28-M-180-584,300,28,M,Hunyadi tér,1,,,0,0,2
+25-M-1945-556,300,25,M,Gunaras,0,,,0,0,2
+28-M-200-585,300,28,M,Hunyadi tér,1,,,0,0,2
+25-SZ-540-557,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-555-586,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-630-558,300,25,SZ,Gunaras,0,,,0,0,2
+32-SZ-650-604,300,32,SZ,Tüske - Hunyadi tér,1,,,0,0,2
+25-SZ-721-853,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-736-855,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-845-560,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-90-588,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-945-561,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-100-589,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-1145-562,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-120-590,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-1350-563,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-148-591,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-1545-564,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-160-592,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-1745-565,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-180-593,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-SZ-1945-566,300,25,SZ,Gunaras,0,,,0,0,2
+28-SZ-200-594,300,28,SZ,Hunyadi tér,1,,,0,0,2
+25-V-540-567,300,25,V,Gunaras,0,,,0,0,2
+28-V-555-595,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-630-568,300,25,V,Gunaras,0,,,0,0,2
+32-V-650-482,300,32,V,Tüske - Hunyadi tér,1,,,0,0,2
+25-V-721-854,300,25,V,Gunaras,0,,,0,0,2
+28-V-736-856,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-845-570,300,25,V,Gunaras,0,,,0,0,2
+28-V-90-597,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-945-571,300,25,V,Gunaras,0,,,0,0,2
+28-V-100-598,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-1145-572,300,25,V,Gunaras,0,,,0,0,2
+28-V-120-599,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-1350-573,300,25,V,Gunaras,0,,,0,0,2
+28-V-148-600,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-1545-574,300,25,V,Gunaras,0,,,0,0,2
+28-V-160-601,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-1745-575,300,25,V,Gunaras,0,,,0,0,2
+28-V-180-602,300,28,V,Hunyadi tér,1,,,0,0,2
+25-V-1945-576,300,25,V,Gunaras,0,,,0,0,2
+28-V-200-603,300,28,V,Hunyadi tér,1,,,0,0,2
+9-M-1720-859,500,9,M,Szőlőhegy - Nyerges,0,,,0,0,2
+10-M-1728-860,500,10,M,Hunyadi tér,1,,,0,0,2
+9-SZ-69-606,500,9,SZ,Szőlőhegy - Nyerges,0,,,0,0,2
+10-SZ-617-612,500,10,SZ,Hunyadi tér,1,,,0,0,2
+9-SZ-920-607,500,9,SZ,Szőlőhegy - Nyerges,0,,,0,0,2
+10-SZ-928-613,500,10,SZ,Hunyadi tér,1,,,0,0,2
+9-SZ-1423-608,500,9,SZ,Szőlőhegy - Nyerges,0,,,0,0,2
+10-SZ-1431-614,500,10,SZ,Hunyadi tér,1,,,0,0,2
+9-V-69-322,500,9,V,Szőlőhegy - Nyerges,0,,,0,0,2
+10-V-617-330,500,10,V,Hunyadi tér,1,,,0,0,2
+9-V-920-323,500,9,V,Szőlőhegy - Nyerges,0,,,0,0,2
+10-V-928-331,500,10,V,Hunyadi tér,1,,,0,0,2
+9-V-1423-324,500,9,V,Szőlőhegy - Nyerges,0,,,0,0,2
+10-V-1431-332,500,10,V,Hunyadi tér,1,,,0,0,2
+12-M-57-676,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-513-691,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-69-861,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-615-865,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-77-862,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-713-866,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-820-678,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-826-693,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-920-863,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-928-867,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-1128-679,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-1134-694,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-1423-864,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-1432-868,520,11,M,Hunyadi tér,1,,,0,0,2
+11-M-1634-695,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-1820-681,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-1826-697,520,11,M,Hunyadi tér,1,,,0,0,2
+12-M-1923-682,520,12,M,Szőlőhegy,0,,,0,0,2
+11-M-1929-698,520,11,M,Hunyadi tér,1,,,0,0,2
+12-SZ-79-801,520,12,SZ,Szőlőhegy,0,,,0,0,2
+11-SZ-715-869,520,11,SZ,Hunyadi tér,1,,,0,0,2
+12-SZ-1128-803,520,12,SZ,Szőlőhegy,0,,,0,0,2
+11-SZ-1134-815,520,11,SZ,Hunyadi tér,1,,,0,0,2
+12-SZ-1720-804,520,12,SZ,Szőlőhegy,0,,,0,0,2
+11-SZ-1726-816,520,11,SZ,Hunyadi tér,1,,,0,0,2
+12-SZ-1820-805,520,12,SZ,Szőlőhegy,0,,,0,0,2
+11-SZ-1826-817,520,11,SZ,Hunyadi tér,1,,,0,0,2
+12-SZ-1923-806,520,12,SZ,Szőlőhegy,0,,,0,0,2
+12-V-79-807,520,12,V,Szőlőhegy,0,,,0,0,2
+11-V-715-870,520,11,V,Hunyadi tér,1,,,0,0,2
+12-V-1128-809,520,12,V,Szőlőhegy,0,,,0,0,2
+11-V-1134-821,520,11,V,Hunyadi tér,1,,,0,0,2
+12-V-1720-810,520,12,V,Szőlőhegy,0,,,0,0,2
+11-V-1726-822,520,11,V,Hunyadi tér,1,,,0,0,2
+12-V-1820-811,520,12,V,Szőlőhegy,0,,,0,0,2
+11-V-1826-823,520,11,V,Hunyadi tér,1,,,0,0,2
+12-V-1923-812,520,12,V,Szőlőhegy,0,,,0,0,2
+69-M-56-871,1000,69,M,Kórház - Újdombóvár,0,,,0,0,2
+69-SZ-56-872,1000,69,SZ,Kórház - Újdombóvár,0,,,0,0,2
+69-V-56-873,1000,69,V,Kórház - Újdombóvár,0,,,0,0,2
+7-M-514-762,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-614-763,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-70-764,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-922-765,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-1130-766,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-1322-767,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-1522-768,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-1722-769,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-M-192-770,1100,7,M,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-515-874,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-614-745,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-70-746,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-922-747,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-1130-748,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-1322-749,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-1522-750,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-1722-751,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-SZ-192-752,1100,7,SZ,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-515-875,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-614-754,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-70-755,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-922-756,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-1130-757,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-1322-758,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-1522-759,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-1722-760,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+7-V-192-761,1100,7,V,Kertváros - MÁV-pályaudvar,1,,,0,0,2
+54-M-635-741,2100,54,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-M-810-720,2100,48,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-M-1010-721,2100,48,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-M-1220-722,2100,48,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-M-1416-723,2100,48,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-M-1610-724,2100,48,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-M-1810-725,2100,48,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-M-2020-726,2100,48,M,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-635-876,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-810-727,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-1010-728,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-1220-729,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-1416-730,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-1610-731,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-1810-732,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-SZ-2020-733,2100,48,SZ,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-635-877,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-810-734,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-1010-735,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-1220-736,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-1416-737,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-1610-738,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-1810-739,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2
+48-V-2020-740,2100,48,V,Kertváros - Újdombóvár,0,,,0,0,2

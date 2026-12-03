@@ -1,0 +1,761 @@
+# Paths of depot runs the tram network alone can't settle, keyed by the sheet's start and end codes.
+# Each lists the GTFS stop_ids the run passes, both ends included. `bkk-review-paths` lists the pairs still open.
+
+# Line 3: Ecseri út M → Kápolna utca, on line 3's tracks, then the disused Kápolna utca tram stop.
+- from: "011759"
+  to: "067215"
+  stops:
+    - F01495 # Ecseri út M
+    - F01532 # Balkán utca
+    - F01538 # Fertő utca / Bihari utca
+    - F01576 # Kocsis Sándor Sportközpont
+    - F01574 # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "067215" # Kápolna utca
+
+# Line 3: Kápolna utca → Ecseri út M, the same tracks back.
+- from: "067215"
+  to: "011759"
+  stops:
+    - "067215" # Kápolna utca
+    - F01645 # Kőbánya alsó vasútállomás
+    - F01575 # Kocsis Sándor Sportközpont
+    - F01535 # Fertő utca / Bihari utca
+    - F01531 # Balkán utca
+    - F01491 # Ecseri út M
+
+# P01, as trams were seen running it on 2026-11-13 (D01): Bécsi út / Vörösvári út → Budafok kocsiszín via Széll Kálmán
+# tér and Villányi út.
+- from: "003070"
+  to: "003107"
+  stops:
+    - "F00568" # Bécsi út / Vörösvári út
+    - "F00590" # Váradi utca
+    - "F00595" # Szent Margit Kórház
+    - "F00685" # Selmeci utca
+    - "F00599" # Katinyi mártírok parkja
+    - "F00136" # Kolosy tér
+    - "F00244" # Zsigmond tér
+    - "F00242" # Komjádi Béla utca
+    - "F00240" # Szent Lukács Gyógyfürdő
+    - "069091" # Margit híd, budai hídfő H
+    - "F00198" # Mechwart liget
+    - "F00307" # Széna tér
+    - "F02462" # Széll Kálmán tér M
+    - "F00024" # Déli pályaudvar M
+    - "F00019" # Nagyenyed utca
+    - "F00018" # Királyhágó utca
+    - "F02416" # Csörsz utca
+    - "F02167" # BAH-csomópont
+    - "F02172" # Budaörsi út / Villányi út
+    - "F02116" # Alsóhegy utca
+    - "F02253" # Pető Intézet (Villányi út)
+    - "F02126" # Szüret utca
+    - "F02146" # Tas vezér utca
+    - "F02200" # Móricz Zsigmond körtér M
+    - "008593" # Móricz Zsigmond körtér M
+    - "F01997" # Újbuda-központ M
+    - "F02238" # Csonka János tér
+    - "F02004" # Hauszmann Alajos utca
+    - "F02010" # Etele út / Fehérvári út
+    - "F02240" # Kalotaszeg utca
+    - "F02013" # Andor utca
+    - "F02016" # Albertfalva kitérő
+    - "F02020" # Albertfalva utca
+    - "F02025" # Fonyód utca
+    - "F02031" # Budafok kocsiszín
+    - "091799" # Budafok kocsiszín
+
+# P02 (your path): Ecseri út M → Nagy Lajos király útja / Czobor utca
+- from: "F01495"
+  to: "074933"
+  stops:
+    - "F01495" # Ecseri út M
+    - "F01532" # Balkán utca
+    - "F01538" # Fertő utca / Bihari utca
+    - "F01576" # Kocsis Sándor Sportközpont
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "F01646" # Kőbánya alsó vasútállomás
+    - "F01650" # Szent László tér
+    - "F01826" # Szent László Gimnázium
+    - "F01624" # Élessarok
+    - "047905" # Kincsem lakópark
+    - "F01863" # Fehér úti ipari park
+    - "008382" # Örs vezér tere M+H
+    - "F01757" # Örs vezér tere M+H
+    - "F02969" # Tihamér utca
+    - "F02753" # Pongrátz Gergely tér
+    - "F02972" # Jeszenák János utca
+    - "F02797" # Egressy tér
+    - "F02818" # Szugló utca / Nagy Lajos király útja
+    - "F02832" # Bosnyák tér
+    - "F02967" # Kerékgyártó utca
+    - "F02869" # Nagy Lajos király útja / Czobor utca
+
+# P03 (your path): Hungária kocsiszín → Kápolna utca
+- from: "003114"
+  to: "067215"
+  stops:
+    - "009644" # Hungária kocsiszín (kapu)
+    - "F01278" # Asztalos Sándor út
+    - "F01280" # Salgótarjáni utca, temető
+    - "F01184" # Magdolna utca
+    - "F01219" # Orczy tér
+    - "F01266" # Kőbányai út / Könyves Kálmán körút
+    - "F01568" # Mázsa utca
+    - "F01646" # Kőbánya alsó vasútállomás
+    - "067215" # Kápolna utca
+
+# P04 (option B): Kamaraerdei Ifjúsági Park → Szépilona kocsiszín
+- from: "009677"
+  to: "003109"
+  stops:
+    - "F01885" # Kamaraerdei Ifjúsági Park
+    - "F01888" # Repülőtér
+    - "F01891" # Fülőke utca
+    - "008789" # Kőérberek
+    - "F01893" # Balatoni út
+    - "F01895" # Kelenvölgy-Péterhegy
+    - "F04375" # Pék utca
+    - "F04378" # Rózsavölgy felső
+    - "F04380" # Rózsavölgy alsó
+    - "F01903" # Budafoki elágazás
+    - "F02029" # Budafok kocsiszín
+    - "F02024" # Fonyód utca
+    - "F02019" # Albertfalva utca
+    - "F02017" # Albertfalva kitérő
+    - "F02014" # Andor utca
+    - "F02241" # Kalotaszeg utca
+    - "F02009" # Etele út / Fehérvári út
+    - "F02003" # Hauszmann Alajos utca
+    - "F02239" # Csonka János tér
+    - "F01999" # Újbuda-központ M
+    - "F02194" # Móricz Zsigmond körtér M
+    - "F02149" # Gárdonyi tér
+    - "008591" # Szent Gellért tér - Műegyetem M
+    - "072934" # Rudas Gyógyfürdő
+    - "F00105" # Döbrentei tér
+    - "F00081" # Dózsa György tér
+    - "F00086" # Krisztina tér
+    - "F00089" # Mikó utca
+    - "F00027" # Déli pályaudvar M
+    - "F02460" # Széll Kálmán tér M
+    - "F00425" # Nyúl utca
+    - "F00156" # Városmajor
+    - "F00411" # Szent János Kórház
+    - "F00161" # Nagyajtai utca
+    - "F00165" # Budagyöngye
+    - "F00432" # Akadémia
+    - "009640" # Szépilona kocsiszín
+
+# P05 (option B): Kelenföld kocsiszín → Hűvösvölgy
+- from: "003108"
+  to: "007982"
+  stops:
+    - "009639" # Kelenföld kocsiszín (Csóka kapu)
+    - "F02040" # Csóka utca (Karinthy Színház)
+    - "F02046" # Karolina út
+    - "F02184" # Kosztolányi Dezső tér
+    - "F02203" # Móricz Zsigmond körtér M
+    - "F02149" # Gárdonyi tér
+    - "008591" # Szent Gellért tér - Műegyetem M
+    - "072934" # Rudas Gyógyfürdő
+    - "F00105" # Döbrentei tér
+    - "F00081" # Dózsa György tér
+    - "F00086" # Krisztina tér
+    - "F00089" # Mikó utca
+    - "F00027" # Déli pályaudvar M
+    - "F02460" # Széll Kálmán tér M
+    - "F00425" # Nyúl utca
+    - "F00156" # Városmajor
+    - "F00411" # Szent János Kórház
+    - "F00161" # Nagyajtai utca
+    - "F00165" # Budagyöngye
+    - "F00432" # Akadémia
+    - "F00312" # Kelemen László utca
+    - "F00314" # Zuhatag sor
+    - "F00316" # Nagyhíd
+    - "F00318" # Vadaskerti utca
+    - "F00347" # Völgy utca
+    - "F00345" # Heinrich István utca
+    - "007975" # Hűvösvölgy
+
+# P06 (option B): Kelenföld vasútállomás M → Szépilona kocsiszín
+- from: "002122"
+  to: "003109"
+  stops:
+    - "007967" # Kelenföld vasútállomás M
+    - "F02039" # Szent Gellért-templom
+    - "F02040" # Csóka utca (Karinthy Színház)
+    - "F02046" # Karolina út
+    - "F02184" # Kosztolányi Dezső tér
+    - "F02203" # Móricz Zsigmond körtér M
+    - "F02149" # Gárdonyi tér
+    - "008591" # Szent Gellért tér - Műegyetem M
+    - "072934" # Rudas Gyógyfürdő
+    - "F00105" # Döbrentei tér
+    - "F00081" # Dózsa György tér
+    - "F00086" # Krisztina tér
+    - "F00089" # Mikó utca
+    - "F00027" # Déli pályaudvar M
+    - "F02460" # Széll Kálmán tér M
+    - "F00425" # Nyúl utca
+    - "F00156" # Városmajor
+    - "F00411" # Szent János Kórház
+    - "F00161" # Nagyajtai utca
+    - "F00165" # Budagyöngye
+    - "F00432" # Akadémia
+    - "009640" # Szépilona kocsiszín
+
+# P07 (your path): Kápolna utca → Hungária kocsiszín, starting at the F01647 platform as you wrote.
+- from: "067215"
+  to: "003114"
+  stops:
+    - "F01647" # Kápolna utca
+    - "F01645" # Kőbánya alsó vasútállomás
+    - "F01567" # Mázsa utca
+    - "F01565" # Kismartoni út
+    - "F01731" # Eiffel Műhelyház
+    - "F01265" # Kőbányai út / Könyves Kálmán körút
+    - "F01220" # Orczy tér
+    - "F01281" # Salgótarjáni utca, temető
+    - "F01279" # Asztalos Sándor út
+    - "F01271" # Hidegkuti Nándor Stadion
+    - "009644" # Hungária kocsiszín (kapu)
+
+# P08 (option A): Kőbánya alsó vasútállomás → Baross kocsiszín
+- from: "047840"
+  to: "003111"
+  stops:
+    - "F01645" # Kőbánya alsó vasútállomás
+    - "F01567" # Mázsa utca
+    - "F01565" # Kismartoni út
+    - "F01731" # Eiffel Műhelyház
+    - "F01265" # Kőbányai út / Könyves Kálmán körút
+    - "F01264" # Kőbányai út 31.
+    - "F01180" # Kőbányai út 21.
+    - "047875" # Orczy tér (Baross kocsiszín)
+
+# P09 (option A): Kőbánya alsó vasútállomás → Orczy tér
+- from: "F01645"
+  to: "F01219"
+  stops:
+    - "F01645" # Kőbánya alsó vasútállomás
+    - "F01567" # Mázsa utca
+    - "F01565" # Kismartoni út
+    - "F01731" # Eiffel Műhelyház
+    - "F01265" # Kőbányai út / Könyves Kálmán körút
+    - "F01220" # Orczy tér
+
+# P10 (your path): Mester utca / Ferenc körút → Orczy tér. Turning from Mester utca onto Haller utca passes no
+# Haller utca / Mester utca platform.
+- from: "F01379"
+  to: "F01219"
+  stops:
+    - "F01379" # Mester utca / Ferenc körút
+    - "F01382" # Bokréta utca
+    - "008702" # Ferencvárosi rendelőintézet
+    - "F01512" # Balázs Béla utca
+    - "F01246" # Nagyvárad tér M
+    - "F01237" # Elnök utca
+    - "F01229" # Golgota tér
+    - "F01220" # Orczy tér
+
+# P11 (option A): Mester utca / Könyves Kálmán körút → Jászai Mari tér
+- from: "F01507"
+  to: "003071"
+  stops:
+    - "F01507" # Mester utca / Könyves Kálmán körút
+    - "F01399" # Vágóhíd utca
+    - "F01390" # Haller utca / Mester utca
+    - "009041" # Haller utca / Soroksári út
+    - "F01518" # Boráros tér H
+    - "F01343" # Zsil utca
+    - "F00918" # Fővám tér M
+    - "F00999" # Március 15. tér
+    - "F00966" # Vigadó tér
+    - "F00975" # Eötvös tér
+    - "F00974" # Széchenyi István tér
+    - "F00972" # Kossuth Lajos tér M
+    - "F00968" # Országház, látogatóközpont
+    - "008455" # Jászai Mari tér
+
+# P12 (your path): Nagy Lajos király útja / Czobor utca → Ecseri út M
+- from: "074933"
+  to: "F01491"
+  stops:
+    - "008209" # Nagy Lajos király útja / Czobor utca
+    - "F02966" # Kerékgyártó utca
+    - "F02831" # Bosnyák tér
+    - "F02814" # Szugló utca / Nagy Lajos király útja
+    - "F02796" # Egressy tér
+    - "F02971" # Jeszenák János utca
+    - "F02748" # Pongrátz Gergely tér
+    - "F02968" # Tihamér utca
+    - "008222" # Örs vezér tere M+H
+    - "008383" # Örs vezér tere M+H
+    - "F01862" # Fehér úti ipari park
+    - "008752" # Kincsem lakópark
+    - "F01623" # Élessarok
+    - "F01827" # Szent László Gimnázium
+    - "F01649" # Szent László tér
+    - "F01645" # Kőbánya alsó vasútállomás
+    - "F01575" # Kocsis Sándor Sportközpont
+    - "F01535" # Fertő utca / Bihari utca
+    - "F01531" # Balkán utca
+    - "F01491" # Ecseri út M
+
+# P13, corrected after trams were seen running it on 2026-11-14 (page D01): Száva kocsiszín → Hidegkuti Nándor
+# Stadion, at Mester utca / Könyves Kálmán körút only past 008153.
+- from: "003113"
+  to: "F01275"
+  stops:
+    - "044127" # Száva kocsiszín
+    - "F01461" # Határ út M
+    - "F01458" # Mészáros Lőrinc utca
+    - "F01452" # Nagykőrösi út / Határ út
+    - "F01447" # Mártírok útja / Határ út
+    - "F01444" # Jókai Mór utca / Határ út
+    - "F01443" # Ősz utca
+    - "F01437" # Gubacsi út / Határ út
+    - "F01358" # Fegyvergyár utca
+    - "F01428" # Timót utca
+    - "F01424" # Illatos út
+    - "F01350" # Kén utca
+    - "F01413" # Magyar Aszfalt
+    - "040526" # Hentes utca
+    - "F01342" # Koppány utca
+    - "008153" # Mester utca / Könyves Kálmán körút
+    - "F01502" # Ferencváros vá. - Málenkij Robot Eh.
+    - "F01499" # Albert Flórián út
+    - "008286" # Népliget M
+    - "008147" # Vajda Péter utca
+    - "008149" # Kőbányai út / Könyves Kálmán körút
+    - "F01275" # Hidegkuti Nándor Stadion
+
+# Line 19 pull-outs Hidegkuti Nándor Stadion → Bécsi út / Vörösvári út (page D01): along Hungária körút and Róbert
+# Károly körút, ending past 003105 at F00568.
+- from: "F01275"
+  to: "003070"
+  stops:
+    - "F01275" # Hidegkuti Nándor Stadion
+    - "F01328" # Hős utca
+    - "F01323" # Puskás Ferenc Stadion M
+    - "F02743" # Egressy út / Hungária körút
+    - "F02732" # Zugló vasútállomás
+    - "F02980" # Ajtósi Dürer sor
+    - "F02924" # Erzsébet királyné útja, aluljáró
+    - "F02893" # Kacsóh Pongrác út
+    - "F02631" # Vágány utca / Róbert Károly körút
+    - "F02597" # Lehel utca / Róbert Károly körút
+    - "F02642" # Honvédkórház
+    - "F02578" # Göncz Árpád városközpont M
+    - "F02527" # Népfürdő utca / Árpád híd
+    - "F00626" # Szentlélek tér H
+    - "F00614" # Flórián tér
+    - "F00586" # Óbudai rendelőintézet
+    - "003105" # Bécsi út / Vörösvári út
+    - "F00568" # Bécsi út / Vörösvári út
+
+# P14 (option B): Széll Kálmán tér M → Budafok kocsiszín
+- from: "F02461"
+  to: "003107"
+  stops:
+    - "F02461" # Széll Kálmán tér M
+    - "F00026" # Déli pályaudvar M
+    - "F00090" # Mikó utca
+    - "F00085" # Krisztina tér
+    - "F00080" # Dózsa György tér
+    - "F00103" # Döbrentei tér
+    - "072935" # Rudas Gyógyfürdő
+    - "008590" # Szent Gellért tér - Műegyetem M
+    - "F02148" # Gárdonyi tér
+    - "008593" # Móricz Zsigmond körtér M
+    - "F01997" # Újbuda-központ M
+    - "F02238" # Csonka János tér
+    - "F02004" # Hauszmann Alajos utca
+    - "F02010" # Etele út / Fehérvári út
+    - "F02240" # Kalotaszeg utca
+    - "F02013" # Andor utca
+    - "F02016" # Albertfalva kitérő
+    - "F02020" # Albertfalva utca
+    - "F02025" # Fonyód utca
+    - "F02031" # Budafok kocsiszín
+    - "091799" # Budafok kocsiszín
+
+# P15 (option B): Szépilona kocsiszín → Kamaraerdei Ifjúsági Park
+- from: "003109"
+  to: "009677"
+  stops:
+    - "009640" # Szépilona kocsiszín
+    - "F00430" # Akadémia
+    - "F00167" # Budagyöngye
+    - "F00163" # Nagyajtai utca
+    - "F00409" # Szent János Kórház
+    - "F00157" # Városmajor
+    - "F00426" # Nyúl utca
+    - "F02461" # Széll Kálmán tér M
+    - "F00026" # Déli pályaudvar M
+    - "F00090" # Mikó utca
+    - "F00085" # Krisztina tér
+    - "F00080" # Dózsa György tér
+    - "F00103" # Döbrentei tér
+    - "072935" # Rudas Gyógyfürdő
+    - "008590" # Szent Gellért tér - Műegyetem M
+    - "F02148" # Gárdonyi tér
+    - "008593" # Móricz Zsigmond körtér M
+    - "F01997" # Újbuda-központ M
+    - "F02238" # Csonka János tér
+    - "F02004" # Hauszmann Alajos utca
+    - "F02010" # Etele út / Fehérvári út
+    - "F02240" # Kalotaszeg utca
+    - "F02013" # Andor utca
+    - "F02016" # Albertfalva kitérő
+    - "F02020" # Albertfalva utca
+    - "F02025" # Fonyód utca
+    - "F02031" # Budafok kocsiszín
+    - "F01902" # Budafoki elágazás
+    - "F04379" # Rózsavölgy alsó
+    - "F04377" # Rózsavölgy felső
+    - "F04376" # Pék utca
+    - "F01894" # Kelenvölgy-Péterhegy
+    - "F01892" # Balatoni út
+    - "008788" # Kőérberek
+    - "F01890" # Fülőke utca
+    - "F01889" # Repülőtér
+    - "F01885" # Kamaraerdei Ifjúsági Park
+
+# P16 (option B): Szépilona kocsiszín → Savoya Park
+- from: "003109"
+  to: "008802"
+  stops:
+    - "009640" # Szépilona kocsiszín
+    - "F00430" # Akadémia
+    - "F00167" # Budagyöngye
+    - "F00163" # Nagyajtai utca
+    - "F00409" # Szent János Kórház
+    - "F00157" # Városmajor
+    - "F00426" # Nyúl utca
+    - "F02461" # Széll Kálmán tér M
+    - "F00026" # Déli pályaudvar M
+    - "F00090" # Mikó utca
+    - "F00085" # Krisztina tér
+    - "F00080" # Dózsa György tér
+    - "F00103" # Döbrentei tér
+    - "072935" # Rudas Gyógyfürdő
+    - "008590" # Szent Gellért tér - Műegyetem M
+    - "F02148" # Gárdonyi tér
+    - "008593" # Móricz Zsigmond körtér M
+    - "F01997" # Újbuda-központ M
+    - "F02238" # Csonka János tér
+    - "F02004" # Hauszmann Alajos utca
+    - "F02010" # Etele út / Fehérvári út
+    - "F02240" # Kalotaszeg utca
+    - "F02013" # Andor utca
+    - "F02016" # Albertfalva kitérő
+    - "F02020" # Albertfalva utca
+    - "F02025" # Fonyód utca
+    - "F02031" # Budafok kocsiszín
+    - "008864" # Savoya Park
+
+# P17 (your path): Újbuda-központ M → Hungária kocsiszín. Turning from Mester utca onto Haller utca passes no
+# Haller utca / Mester utca platform.
+- from: "009294"
+  to: "003114"
+  stops:
+    - "F01998" # Újbuda-központ M
+    - "F01992" # Budafoki út / Szerémi sor
+    - "F02225" # Petőfi híd, budai hídfő
+    - "F01374" # Boráros tér H
+    - "F01379" # Mester utca / Ferenc körút
+    - "F01382" # Bokréta utca
+    - "008702" # Ferencvárosi rendelőintézet
+    - "F01512" # Balázs Béla utca
+    - "F01246" # Nagyvárad tér M
+    - "F01237" # Elnök utca
+    - "F01229" # Golgota tér
+    - "F01220" # Orczy tér
+    - "F01281" # Salgótarjáni utca, temető
+    - "F01279" # Asztalos Sándor út
+    - "F01271" # Hidegkuti Nándor Stadion
+    - "009644" # Hungária kocsiszín (kapu)
+
+# P18 (your path): Baross kocsiszín → Blaha Lujza tér M, along Dobozi utca past the 37A's stop there, to the 28/62
+# Népszínház utca terminus.
+- from: "003111"
+  to: "002103"
+  stops:
+    - "047875" # Orczy tér (Baross kocsiszín)
+    - "050135" # Teleki László tér (Dobozi utca)
+    - "F01331" # Teleki László tér
+    - "F01301" # II. János Pál pápa tér M
+    - "009753" # Blaha Lujza tér M (Népszínház utca)
+
+# P19 (your path): Blaha Lujza tér M → Baross kocsiszín, the same way back.
+- from: "002103"
+  to: "003111"
+  stops:
+    - "F01298" # Blaha Lujza tér M (Népszínház utca)
+    - "F01300" # II. János Pál pápa tér M
+    - "F01330" # Teleki László tér
+    - "050135" # Teleki László tér (Dobozi utca)
+    - "047875" # Orczy tér (Baross kocsiszín)
+
+# Platform choices where a path passes two platforms of one stop in a row.
+
+# 4-6 Hungária kocsiszín → Blaha Lujza tér M (Népszínház utca): ends where the 28/37 trips let passengers off,
+# not at the 4-6 departure platform F01297 the sheet names.
+- from: "003114"
+  to: "F01297"
+  stops:
+    - "009644" # Hungária kocsiszín (kapu)
+    - "F01278" # Asztalos Sándor út
+    - "F01280" # Salgótarjáni utca, temető
+    - "F01215" # Magdolna utca
+    - "F01331" # Teleki László tér
+    - "F01301" # II. János Pál pápa tér M
+    - "009753" # Blaha Lujza tér M (Népszínház utca)
+
+# 51A Orczy tér → Mester utca / Ferenc körút: turning from Haller utca onto Mester utca passes no Haller utca /
+# Mester utca platform.
+- from: "F01219"
+  to: "F01379"
+  stops:
+    - "F01219" # Orczy tér
+    - "F01228" # Golgota tér
+    - "F01236" # Elnök utca
+    - "F01245" # Nagyvárad tér M
+    - "F01511" # Balázs Béla utca
+    - "F01381" # Bokréta utca
+    - "F01379" # Mester utca / Ferenc körút
+
+# 51A Orczy tér → Kőbánya alsó vasútállomás: ends at F01646, where the tram arrives from Mázsa utca, not at the
+# F01645 platform across the stop that the sheet names.
+- from: "F01219"
+  to: "F01645"
+  stops:
+    - "F01219" # Orczy tér
+    - "F01266" # Kőbányai út / Könyves Kálmán körút
+    - "F01568" # Mázsa utca
+    - "F01646" # Kőbánya alsó vasútállomás
+
+# Baross kocsiszín ↔ Hidegkuti Nándor Stadion: along Dobozi utca, past the 37A's stop there, which isn't public for
+# these runs either, so their published trips start or end beyond it.
+- from: "003111"
+  to: "009610"
+  stops:
+    - "047875" # Orczy tér (Baross kocsiszín)
+    - "050135" # Teleki László tér (Dobozi utca)
+    - "F01214" # Magdolna utca
+    - "F01281" # Salgótarjáni utca, temető
+    - "F01279" # Asztalos Sándor út
+    - "F01271" # Hidegkuti Nándor Stadion
+
+- from: "003111"
+  to: "F01271"
+  stops:
+    - "047875" # Orczy tér (Baross kocsiszín)
+    - "050135" # Teleki László tér (Dobozi utca)
+    - "F01214" # Magdolna utca
+    - "F01281" # Salgótarjáni utca, temető
+    - "F01279" # Asztalos Sándor út
+    - "F01271" # Hidegkuti Nándor Stadion
+
+- from: "009610"
+  to: "003111"
+  stops:
+    - "F01274" # Hidegkuti Nándor Stadion
+    - "F01278" # Asztalos Sándor út
+    - "F01280" # Salgótarjáni utca, temető
+    - "F01184" # Magdolna utca
+    - "050135" # Teleki László tér (Dobozi utca)
+    - "047875" # Orczy tér (Baross kocsiszín)
+
+- from: "F01274"
+  to: "003111"
+  stops:
+    - "F01274" # Hidegkuti Nándor Stadion
+    - "F01278" # Asztalos Sándor út
+    - "F01280" # Salgótarjáni utca, temető
+    - "F01184" # Magdolna utca
+    - "050135" # Teleki László tér (Dobozi utca)
+    - "047875" # Orczy tér (Baross kocsiszín)
+
+# Line 19/41 pull-outs Szépilona kocsiszín → Bécsi út / Vörösvári út: at Széll Kálmán tér M, only F02477.
+- from: "003109"
+  to: "003070"
+  stops:
+    - "009640" # Szépilona kocsiszín
+    - "008731" # Budagyöngye
+    - "F00163" # Nagyajtai utca
+    - "F00409" # Szent János Kórház
+    - "F00157" # Városmajor
+    - "F00426" # Nyúl utca
+    - "F02477" # Széll Kálmán tér M
+    - "F00308" # Széna tér
+    - "F00199" # Mechwart liget
+    - "069090" # Margit híd, budai hídfő H
+    - "F00239" # Szent Lukács Gyógyfürdő
+    - "F00241" # Komjádi Béla utca
+    - "F00243" # Zsigmond tér
+    - "F00135" # Kolosy tér
+    - "F00598" # Katinyi mártírok parkja
+    - "F00684" # Selmeci utca
+    - "F00594" # Szent Margit Kórház
+    - "F00591" # Váradi utca
+    - "082200" # Bécsi út / Vörösvári út
+
+# Line 41 pull-ins Bécsi út / Vörösvári út → Szépilona kocsiszín: at Széll Kálmán tér M, only F02476.
+- from: "003070"
+  to: "003109"
+  stops:
+    - "F00568" # Bécsi út / Vörösvári út
+    - "F00590" # Váradi utca
+    - "F00595" # Szent Margit Kórház
+    - "F00685" # Selmeci utca
+    - "F00599" # Katinyi mártírok parkja
+    - "F00136" # Kolosy tér
+    - "F00244" # Zsigmond tér
+    - "F00242" # Komjádi Béla utca
+    - "F00240" # Szent Lukács Gyógyfürdő
+    - "069091" # Margit híd, budai hídfő H
+    - "F00198" # Mechwart liget
+    - "F00307" # Széna tér
+    - "F02476" # Széll Kálmán tér M
+    - "F00425" # Nyúl utca
+    - "F00156" # Városmajor
+    - "F00411" # Szent János Kórház
+    - "F00161" # Nagyajtai utca
+    - "008003" # Budagyöngye
+    - "009640" # Szépilona kocsiszín
+
+# Line 37 pull-in Új köztemető (Kozma utca) → Száva kocsiszín: at Nagykőrösi út / Határ út, only 009632.
+- from: "003075"
+  to: "003113"
+  stops:
+    - "F01867" # Új köztemető (Kozma utca)
+    - "F01594" # Új köztemető
+    - "F01708" # Venyige utca
+    - "F01836" # Bajcsy-Zsilinszky Kórház
+    - "F01623" # Élessarok
+    - "F01827" # Szent László Gimnázium
+    - "F01649" # Szent László tér
+    - "F01645" # Kőbánya alsó vasútállomás
+    - "F01575" # Kocsis Sándor Sportközpont
+    - "F01535" # Fertő utca / Bihari utca
+    - "F01531" # Balkán utca
+    - "F01491" # Ecseri út M
+    - "F01484" # Közterületfenntartó Zrt.
+    - "F01525" # Csengettyű utca
+    - "F01367" # Epreserdő utca
+    - "009632" # Nagykőrösi út / Határ út
+    - "F01457" # Mészáros Lőrinc utca
+    - "F01461" # Határ út M
+    - "044127" # Száva kocsiszín
+
+# Line 19 pull-outs Magdolna utca → Bécsi út / Vörösvári út: the tram arrives empty from Hungária kocsiszín at F01184,
+# reverses at the switch beyond it on Dobozi utca (OSM node 1104328904), and starts at the 37A's eastbound F01214.
+- from: "F01184"
+  to: "003070"
+  stops:
+    - "F01214" # Magdolna utca
+    - "F01281" # Salgótarjáni utca, temető
+    - "F01279" # Asztalos Sándor út
+    - "F01271" # Hidegkuti Nándor Stadion
+    - "F01275" # Hidegkuti Nándor Stadion
+    - "F01328" # Hős utca
+    - "F01323" # Puskás Ferenc Stadion M
+    - "F02743" # Egressy út / Hungária körút
+    - "F02732" # Zugló vasútállomás
+    - "F02980" # Ajtósi Dürer sor
+    - "F02924" # Erzsébet királyné útja, aluljáró
+    - "F02893" # Kacsóh Pongrác út
+    - "F02631" # Vágány utca / Róbert Károly körút
+    - "F02597" # Lehel utca / Róbert Károly körút
+    - "F02642" # Honvédkórház
+    - "F02578" # Göncz Árpád városközpont M
+    - "F02527" # Népfürdő utca / Árpád híd
+    - "F00626" # Szentlélek tér H
+    - "F00614" # Flórián tér
+    - "F00586" # Óbudai rendelőintézet
+    - "F00569" # Bécsi út / Vörösvári út
+
+# Line 23 pull-outs Mester utca / Könyves Kálmán körút → Haller utca / Mester utca: they end at F01390, where the
+# 23's own trips start, after turning into Haller utca.
+- from: "F01507"
+  to: "011492"
+  stops:
+    - "F01507" # Mester utca / Könyves Kálmán körút
+    - "F01399" # Vágóhíd utca
+    - "F01390" # Haller utca / Mester utca
+
+# 51A pull-out Ecseri út M → Kőbánya alsó vasútállomás: ends at F01646, where the tram arrives from Mázsa tér, not at
+# the F01645 platform across the stop that the sheet names.
+- from: "F01495"
+  to: "F01645"
+  stops:
+    - "F01495" # Ecseri út M
+    - "F01532" # Balkán utca
+    - "F01538" # Fertő utca / Bihari utca
+    - "F01576" # Kocsis Sándor Sportközpont
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "F01646" # Kőbánya alsó vasútállomás
+
+# Line 2/23/24 pull-ins Közvágóhíd H → Mester utca / Könyves Kálmán körút: through the switches at OSM nodes 418361639
+# and 693152977, past F01506 first, then 008153.
+- from: "003058"
+  to: "F01506"
+  stops:
+    - "008265" # Közvágóhíd H
+    - "F01506" # Mester utca / Könyves Kálmán körút
+    - "008153" # Mester utca / Könyves Kálmán körút
+
+# Line 2/24 pull-outs Mester utca / Könyves Kálmán körút → Közvágóhíd H, as trams were seen running it on 2026-11-14:
+# along Haller utca and Soroksári út to F01401, where the vehicles' first trips start.
+- from: "F01507"
+  to: "003058"
+  stops:
+    - "F01507" # Mester utca / Könyves Kálmán körút
+    - "F01399" # Vágóhíd utca
+    - "F01390" # Haller utca / Mester utca
+    - "F01384" # Haller utca / Soroksári út
+    - "F01396" # Müpa - Nemzeti Színház H
+    - "F01401" # Közvágóhíd H
+
+# Line 17 pull-ins Angyalföld vasútállomás → Angyalföld kocsiszín, as seen on 2026-11-13: past the depot's own stop.
+- from: "112072"
+  to: "003112"
+  stops:
+    - "091816" # Angyalföld vasútállomás
+    - "F00823" # Angyalföld kocsiszín
+    - "009646" # Angyalföld kocsiszín (Pozsonyi kapu)
+
+# Line 19 runs Hidegkuti Nándor Stadion → Száva kocsiszín, as seen on 2026-11-13: along Könyves Kálmán körút, Mester
+# utca, Gubacsi út and Határ út.
+- from: "008262"
+  to: "003113"
+  stops:
+    - "008262" # Hidegkuti Nándor Stadion
+    - "008148" # Kőbányai út / Könyves Kálmán körút
+    - "008146" # Vajda Péter utca
+    - "F01286" # Népliget M
+    - "F01498" # Albert Flórián út
+    - "F01503" # Ferencváros vá. - Málenkij Robot Eh.
+    - "008152" # Mester utca / Könyves Kálmán körút
+    - "F01506" # Mester utca / Könyves Kálmán körút
+    - "F01341" # Koppány utca
+    - "040525" # Hentes utca
+    - "F01414" # Magyar Aszfalt
+    - "F01349" # Kén utca
+    - "F01421" # Illatos út
+    - "F01427" # Timót utca
+    - "F01357" # Fegyvergyár utca
+    - "F01436" # Gubacsi út / Határ út
+    - "F01438" # Gubacsi út / Határ út
+    - "F01439" # Gubacsi út / Határ út
+    - "F01442" # Ősz utca
+    - "F01445" # Jókai Mór utca / Határ út
+    - "F01448" # Mártírok útja / Határ út
+    - "F01454" # Nagykőrösi út / Határ út
+    - "F01457" # Mészáros Lőrinc utca
+    - "F01461" # Határ út M
+    - "044127" # Száva kocsiszín

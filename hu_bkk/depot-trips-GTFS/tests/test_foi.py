@@ -1,0 +1,302 @@
+import datetime
+import io
+import logging
+from email.message import EmailMessage
+
+import openpyxl
+import pytest
+
+from depot_trips_gtfs.bkv import foi
+from depot_trips_gtfs.bkv.foi import (
+    FoiRequests,
+    MailServices,
+    MemoryFoiStore,
+    Period,
+    body,
+    from_suffix,
+    new_token,
+    next_period,
+    subject,
+)
+from depot_trips_gtfs.database import FoiRequest
+
+NOW = datetime.datetime(2026, 11, 16, 9, 17, tzinfo=datetime.UTC)
+TODAY = datetime.date(2026, 11, 16)
+COVERAGE = (datetime.date(2026, 11, 13), datetime.date(2027, 1, 1))
+HEADER = ["Visz.", "MR típ", "Nap-típ", "Forg. szám", "Tev.", "Kezd", "Végez"]
+HEADER += ["Kezdés helye", "", "Végzés helye", "", "Utas"]
+
+
+def day(month: int, number: int) -> datetime.date:
+    return datetime.date(2026, month, number)
+
+
+def request(token: str, first: datetime.date, last: datetime.date, replied: bool = False) -> FoiRequest:
+    return FoiRequest(
+        token=token,
+        first_day=first,
+        last_day=last,
+        created_at=NOW,
+        sent_at=NOW,
+        ses_message_id="ses-request",
+        replied_at=NOW if replied else None,
+    )
+
+
+def export_workbook() -> bytes:
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(HEADER)
+    sheet.append(["3010", "K1", "HP", "12", "GF", "04:31", "04:52", "F01399", "Hungária", "F01507", "Közvágóhíd", "I"])
+    sheet.append(["3010", "K1", "HP", "12", "FG", "23:40", "00:05", "F01507", "Közvágóhíd", "F01399", "Hungária", "N"])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    return buffer.getvalue()
+
+
+def received(to: str, attachment: tuple[str, bytes] | None = None, subject_text: str = "Válasz") -> bytes:
+    message = EmailMessage()
+    message["From"] = "BKV Zrt. <kozadat@bkv.hu>"
+    message["To"] = to
+    message["Subject"] = subject_text
+    message["Date"] = "Tue, 01 Dec 2026 10:00:00 +0100"
+    message["Received"] = f"from mail.bkv.hu by inbound-smtp.eu-central-1.amazonaws.com for {to}; 1 Dec 2026"
+    message.set_content("Tisztelt Igénylő!")
+    if attachment:
+        name, payload = attachment
+        message.add_attachment(payload, maintype="application", subtype="octet-stream", filename=name)
+
+    return message.as_bytes()
+
+
+class Services:
+    def __init__(self, inbox: dict[str, bytes], sending_fails: bool = False, saving_fails: bool = False) -> None:
+        self.inbox = inbox
+        self.archived: dict[str, bytes] = {}
+        self.sent: list[EmailMessage] = []
+        self.outbox: dict[str, bytes] = {}
+        self.sending_fails = sending_fails
+        self.saving_fails = saving_fails
+
+    def mail_services(self) -> MailServices:
+        return MailServices(
+            list_inbox=lambda: list(self.inbox),
+            read=self.inbox.__getitem__,
+            archive=lambda payload, uri: self.archived.__setitem__(uri, payload),
+            send=self._send,
+            save_sent=self._save_sent,
+        )
+
+    def _send(self, message: EmailMessage) -> str:
+        if self.sending_fails:
+            raise ConnectionError("SES is down")
+        self.sent.append(message)
+
+        return f"ses-{len(self.sent)}"
+
+    def _save_sent(self, message_bytes: bytes, uri: str) -> None:
+        if self.saving_fails:
+            raise ConnectionError("S3 is down")
+        self.outbox[uri] = message_bytes
+
+
+def test_the_date_suffix_follows_how_the_day_is_said() -> None:
+    back_vowel_days = [number for number in range(1, 32) if from_suffix(datetime.date(2026, 12, number)) == "-tól"]
+
+    assert back_vowel_days == [3, 6, 8, 13, 16, 18, 20, 23, 26, 28, 30]
+    assert from_suffix(day(12, 10)) == "-től"
+    assert from_suffix(day(12, 17)) == "-től"
+
+
+def test_the_subject_and_body_name_the_period() -> None:
+    period = Period(day(11, 13), day(11, 27))
+
+    assert subject(period) == "Kocsiszíni menetek rendje, 2026-11-13 – 2026-11-27"
+    assert "megegyező formátumban) a 2026-11-13-tól 2026-11-27-ig tartó időszak egyes napjain" in body(period)
+    assert body(period).startswith("Tisztelt Budapesti Közlekedési Zrt.!\n\nAz információs önrendelkezési jogról")
+    assert body(period).endswith("előre is köszönöm!\n\nÜdvözlettel:\nExample Name\n")
+
+
+def test_the_first_request_asks_for_the_next_30_days() -> None:
+    assert next_period([], TODAY, COVERAGE) == Period(day(11, 17), day(12, 16))
+
+
+def test_no_request_while_the_last_one_awaits_its_reply() -> None:
+    assert next_period([request("abc123", day(11, 17), day(12, 16))], TODAY, COVERAGE) is None
+
+
+def test_a_reply_brings_a_request_for_the_next_15_days() -> None:
+    answered = request("abc123", day(11, 17), day(12, 16), replied=True)
+
+    assert next_period([answered], day(12, 1), COVERAGE) == Period(day(12, 17), day(12, 31))
+
+
+def test_a_late_reply_skips_the_days_already_past() -> None:
+    answered = request("abc123", day(11, 17), day(12, 16), replied=True)
+
+    assert next_period([answered], day(12, 20), COVERAGE) == Period(day(12, 21), datetime.date(2027, 1, 1))
+
+
+def test_a_request_never_asks_for_days_beyond_the_gtfs() -> None:
+    answered = request("abc123", day(11, 17), day(12, 16), replied=True)
+    short_coverage = (day(11, 13), day(12, 24))
+
+    assert next_period([answered], day(12, 1), short_coverage) == Period(day(12, 17), day(12, 24))
+    assert next_period([request("def456", day(12, 17), day(12, 24), replied=True)], day(12, 1), short_coverage) is None
+
+
+def test_new_tokens_avoid_used_ones() -> None:
+    draws = iter("abc123" + "abc123" + "xyz789")
+
+    assert new_token({"abc123"}, choose=lambda _: next(draws)) == "xyz789"
+
+
+def test_replies_are_recorded_archived_and_forwarded_once() -> None:
+    store = MemoryFoiStore()
+    store.save(request("abc123", day(11, 17), day(12, 16)))
+    services = Services(
+        {
+            "s3://example-mail-bucket/example/inbox/1": received(
+                "abc123@bkv.gy-mate.hu", subject_text="Visszaigazolás"
+            ),
+            "s3://example-mail-bucket/example/inbox/2": received(
+                "abc123@bkv.gy-mate.hu", ("hibas.xlsx", b"not a workbook")
+            ),
+            "s3://example-mail-bucket/example/inbox/3": received(
+                "abc123@bkv.gy-mate.hu", ("menetek.xlsx", export_workbook())
+            ),
+            "s3://example-mail-bucket/example/inbox/4": received("zzz999@bkv.gy-mate.hu", subject_text="Hírlevél"),
+        }
+    )
+    requests = FoiRequests(store, services.mail_services(), clock=lambda: NOW)
+
+    requests.ingest_inbox()
+    requests.forward_pending()
+    requests.ingest_inbox()
+    requests.forward_pending()
+
+    export_uri = "s3://example-public-bucket/example/export_2026-11-17_2026-12-16.xlsx"
+    assert [mail.verdict for mail in store.mail()] == [
+        "no_attachment",
+        "invalid_export",
+        "valid_export",
+        "unknown_recipient",
+    ]
+    assert list(services.archived) == [export_uri]
+    assert store.requests()[0].export_uri == export_uri
+    assert store.requests()[0].replied_at == datetime.datetime(2026, 12, 1, 9, 0, tzinfo=datetime.UTC)
+
+    forwarded = services.sent
+    assert [message["Subject"] for message in forwarded] == [
+        "Fwd: Visszaigazolás",
+        "Fwd: Válasz",
+        "Fwd: Válasz",
+        "Fwd: Hírlevél",
+    ]
+    assert all(message["To"] == "owner@example.com" for message in forwarded)
+    assert forwarded[2]["Reply-To"].addresses[0].addr_spec == "kozadat@bkv.hu"
+    attached = [part for part in forwarded[2].iter_attachments() if part.get_content_type() == "message/rfc822"]
+    assert len(attached) == 1
+    note = forwarded[3].get_body(("plain",))
+    assert note is not None and "zzz999@bkv.gy-mate.hu" in note.get_content()
+
+
+def test_the_first_request_goes_from_a_new_address_with_a_copy_to_the_owner() -> None:
+    store = MemoryFoiStore()
+    services = Services({})
+    requests = FoiRequests(store, services.mail_services(), clock=lambda: NOW)
+
+    assert requests.is_request_due()
+    sent = requests.send_due_request(COVERAGE)
+
+    assert sent is not None and (sent.first_day, sent.last_day) == (day(11, 17), day(12, 16))
+    message = services.sent[0]
+    assert message["From"] == f"Example Name <{sent.token}@bkv.gy-mate.hu>"
+    assert message["To"] == "bkv@bkv.hu"
+    assert message["Bcc"] == "owner@example.com"
+    assert sent.ses_message_id == "ses-1"
+    assert not requests.is_request_due()
+
+
+def test_a_sent_request_is_kept_in_the_outbox_with_its_bcc_header() -> None:
+    services = Services({})
+
+    sent = FoiRequests(MemoryFoiStore(), services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+
+    assert sent is not None
+    [(uri, message_bytes)] = services.outbox.items()
+    assert (
+        uri
+        == "s3://example-mail-bucket/example/outbox/20261116T091700000000Z-kocsiszini-menetek-rendje-2026-11-17-2026-12-16.eml"
+    )
+    assert b"Bcc: owner@example.com" in message_bytes
+    assert f"From: Example Name <{sent.token}@bkv.gy-mate.hu>".encode() in message_bytes
+
+
+def test_a_request_that_could_not_be_sent_is_not_kept() -> None:
+    services = Services({}, sending_fails=True)
+
+    with pytest.raises(ConnectionError):
+        FoiRequests(MemoryFoiStore(), services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+
+    assert services.outbox == {}
+
+
+def test_a_request_still_counts_as_sent_when_keeping_it_fails(caplog: pytest.LogCaptureFixture) -> None:
+    store = MemoryFoiStore()
+    services = Services({}, saving_fails=True)
+
+    with caplog.at_level(logging.ERROR):
+        sent = FoiRequests(store, services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+
+    assert sent is not None and sent.sent_at == NOW
+    assert store.requests()[0].sent_at == NOW
+    assert any("Saving the sent request" in record.getMessage() for record in caplog.records)
+
+
+def test_a_request_a_failed_run_left_unsent_is_sent_with_its_own_token() -> None:
+    store = MemoryFoiStore()
+    store.save(FoiRequest(token="unsent", first_day=day(11, 17), last_day=day(12, 16), created_at=NOW))
+    services = Services({})
+
+    sent = FoiRequests(store, services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+
+    assert sent is not None and sent.token == "unsent"
+    assert len(store.requests()) == 1
+
+
+def test_open_problems_are_logged_with_their_own_kinds(caplog: pytest.LogCaptureFixture) -> None:
+    store = MemoryFoiStore()
+    store.save(request("abc123", day(11, 17), day(12, 16)))
+    services = Services(
+        {"s3://example-mail-bucket/example/inbox/1": received("abc123@bkv.gy-mate.hu", ("x.xlsx", b"?"))}
+    )
+    late = NOW + datetime.timedelta(days=35)
+    requests = FoiRequests(store, services.mail_services(), clock=lambda: late)
+    requests.ingest_inbox()
+
+    with caplog.at_level(logging.ERROR):
+        requests.report_open_problems()
+
+    errors = [record for record in caplog.records if record.levelno == logging.ERROR]
+    assert [getattr(record, "error_kind", None) for record in errors] == [
+        "foi: invalid export for abc123",
+        "foi: no reply to abc123",
+    ]
+
+
+def test_a_mail_dry_run_is_a_dry_run_that_saves_the_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a database a real run would stop: MAIL_DRY_RUN alone makes it a dry run, which records nothing."""
+    saved: dict[str, bytes] = {}
+    monkeypatch.delenv("POSTGRES_HOST", raising=False)
+    monkeypatch.setattr(foi.storage, "list_uris", lambda uri: iter(()))
+    monkeypatch.setattr(foi.mail.storage, "upload_bytes", lambda data, uri, content_type: saved.__setitem__(uri, data))
+    monkeypatch.setattr(foi, "current_coverage", lambda gtfs: COVERAGE)
+
+    foi.run_foi(gtfs=None, dry_run=False)
+
+    [raw] = saved.values()
+    assert b"To: bkv@bkv.hu" in raw
+    assert b"Bcc: owner@example.com" in raw
