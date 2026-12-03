@@ -20,7 +20,7 @@ from depot_trips_gtfs import storage
 logger = logging.getLogger(__name__)
 
 APP_NAME = "depot-trips-GTFS"
-DRY_RUN_SLUG_LENGTH = 60
+SLUG_LENGTH = 60
 
 type Sender = Callable[[EmailMessage], str]
 
@@ -47,17 +47,27 @@ def is_dry_run() -> bool:
     return value == "true"
 
 
+def slug(subject: str) -> str:
+    """The subject as a short ASCII file-name part, e.g. kocsiszini-menetek-rendje-2026-12-03-2027-01-01."""
+    ascii_subject = unicodedata.normalize("NFKD", subject).encode("ascii", "ignore").decode().lower()
+
+    return re.sub(r"[^a-z0-9]+", "-", ascii_subject).strip("-")[:SLUG_LENGTH] or "no-subject"
+
+
+def eml_name(message: EmailMessage, moment: datetime.datetime | None = None) -> str:
+    """`<UTC time>-<subject slug>.eml`, the name a saved mail gets, so saved mails sort by when they were saved."""
+    moment = moment or datetime.datetime.now(datetime.UTC)
+
+    return f"{moment.astimezone(datetime.UTC):%Y%m%dT%H%M%S%fZ}-{slug(str(message.get('Subject', '')))}.eml"
+
+
 def save_dry_run(message: EmailMessage) -> str:
     """Save the mail as a complete .eml, Bcc header included, under MAIL_DRY_RUN_PREFIX in the private bucket, to be
     opened and checked; log where."""
-    now = datetime.datetime.now(datetime.UTC)
-    subject = str(message.get("Subject", ""))
-    ascii_subject = unicodedata.normalize("NFKD", subject).encode("ascii", "ignore").decode().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", ascii_subject).strip("-")[:DRY_RUN_SLUG_LENGTH] or "no-subject"
-    uri = f"s3://{os.environ['PRIVATE_BUCKET']}/{os.environ['MAIL_DRY_RUN_PREFIX']}{now:%Y%m%dT%H%M%S%fZ}-{slug}.eml"
+    uri = f"s3://{os.environ['PRIVATE_BUCKET']}/{os.environ['MAIL_DRY_RUN_PREFIX']}{eml_name(message)}"
 
     storage.upload_bytes(message.as_bytes(), uri, "message/rfc822")
-    logger.info('Dry run: saved the mail to %s "%s" as %s', message.get("To"), subject, uri)
+    logger.info('Dry run: saved the mail to %s "%s" as %s', message.get("To"), message.get("Subject"), uri)
 
     return f"dry-run-{uuid.uuid4()}"
 

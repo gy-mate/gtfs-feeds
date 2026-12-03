@@ -45,7 +45,8 @@ The settings named here in capitals are in `.env` (see [`.env.example`](.env.exa
 
 - **From where.** Each request goes from an address of its own, `<6 random characters>@$MAIL_DOMAIN`, never reused,
   to `$FOI_RECIPIENT`, with a copy to `$MAIL_OWNER`. Amazon SES sends and receives for `$MAIL_DOMAIN`, a subdomain;
-  the main domain's mail stays where it is.
+  the main domain's mail stays where it is. Each request sent is kept whole, Bcc line included, as
+  `s3://$MAIL_BUCKET/$FOI_OUTBOX_PREFIX<UTC time sent>-<subject>.eml`.
 - **For which days.** The first request asks for the next 30 days. Once a reply brings a valid export (an `.xlsx`
   whose runs read like the sheet's), the next asks for the 15 days after the last ones asked for. No request asks for
   days past BKK's current GTFS (its `feed_info.txt`, read with Range requests) or days already past.
@@ -101,7 +102,8 @@ Follow these steps in order, running the commands from this folder. Whenever a s
    - `PUBLIC_BUCKET`: the existing bucket served under gy-mate.hu/gtfs/, with the sheet (`BKV_SHEET_KEY`);
      the feed (`FEED_KEY`), the index (`INDEX_KEY`) and the FOI exports (`FOI_EXPORT_KEY`) go there too;
    - `PRIVATE_BUCKET` and `MAIL_BUCKET`: names for the two private buckets tofu creates in step 8 (bucket names are
-     global, so they must be free), with `BACKUP_PREFIX`, `MAIL_DRY_RUN_PREFIX` and `FOI_INBOX_PREFIX` within them;
+     global, so they must be free), with `BACKUP_PREFIX`, `MAIL_DRY_RUN_PREFIX`, `FOI_INBOX_PREFIX` and
+     `FOI_OUTBOX_PREFIX` within them;
    - `MAIL_OWNER`: your own address, and `FOI_SENDER_NAME`: the name the requests are signed with.
 
    Keep the `TF_VAR_…=${…}` lines as they are, and `TF_VAR_lb_ipv4` / `TF_VAR_lb_ipv6` empty for now.

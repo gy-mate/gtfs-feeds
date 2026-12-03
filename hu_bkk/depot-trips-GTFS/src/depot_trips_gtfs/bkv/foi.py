@@ -148,6 +148,11 @@ def inbox_uri() -> str:
     return f"s3://{os.environ['MAIL_BUCKET']}/{os.environ['FOI_INBOX_PREFIX']}"
 
 
+def outbox_uri() -> str:
+    """Where the requests sent to BKV are kept, as they were sent."""
+    return f"s3://{os.environ['MAIL_BUCKET']}/{os.environ['FOI_OUTBOX_PREFIX']}"
+
+
 def address_of(token: str) -> str:
     return f"{token}@{mail.mail_domain()}"
 
@@ -222,6 +227,8 @@ class MailServices:
     read: Callable[[str], bytes]
     archive: Callable[[bytes, str], None]
     send: mail.Sender
+    # Keeps a sent request: its bytes, Bcc header included, at the given URI.
+    save_sent: Callable[[bytes, str], None]
 
 
 class FoiRequests:
@@ -321,14 +328,30 @@ class FoiRequests:
         request.first_day, request.last_day = period.first, period.last
         self.store.save(request)
 
-        request.ses_message_id = self.services.send(request_message(request))
+        message = request_message(request)
+        # Taken before sending: sending removes the Bcc header.
+        message_bytes = message.as_bytes()
+        request.ses_message_id = self.services.send(message)
         request.sent_at = self.clock()
         self.store.save(request)
         logger.info(
             "Sent the request for the runs %s – %s from %s", period.first, period.last, address_of(request.token)
         )
+        self._save_sent(message, message_bytes)
 
         return request
+
+    def _save_sent(self, message: EmailMessage, message_bytes: bytes) -> None:
+        """Keep the sent request in the outbox; a failure there doesn't undo the sending, only gets reported."""
+        uri = outbox_uri() + mail.eml_name(message, self.clock())
+        try:
+            self.services.save_sent(message_bytes, uri)
+        except Exception:
+            logger.exception("Saving the sent request to %s failed", uri)
+
+            return
+
+        logger.info("Saved the sent request as %s", uri)
 
     def _used_tokens(self, requests: list[FoiRequest]) -> set[str]:
         tokens = {request.token for request in requests}
@@ -448,6 +471,7 @@ def aws_services() -> MailServices:
         read=storage.read_bytes,
         archive=archive,
         send=mail.send,
+        save_sent=lambda message_bytes, uri: storage.upload_bytes(message_bytes, uri, "message/rfc822"),
     )
 
 
@@ -472,7 +496,10 @@ def dry_run_services() -> MailServices:
 
         return mail.save_dry_run(message) if mail.is_dry_run() else "dry-run"
 
-    return MailServices(list_inbox=list_inbox, read=storage.read_bytes, archive=archive, send=send)
+    def save_sent(message_bytes: bytes, uri: str) -> None:
+        print(f"Would keep the sent request ({len(message_bytes)} bytes) as {uri}")
+
+    return MailServices(list_inbox=list_inbox, read=storage.read_bytes, archive=archive, send=send, save_sent=save_sent)
 
 
 def run_foi(gtfs: Path | None, dry_run: bool) -> None:

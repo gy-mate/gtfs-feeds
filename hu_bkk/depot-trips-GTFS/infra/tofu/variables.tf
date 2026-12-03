@@ -52,6 +52,11 @@ variable "foi_inbox_prefix" {
   type        = string
 }
 
+variable "foi_outbox_prefix" {
+  description = "Prefix in the mail bucket the FOI requests sent to BKV are kept under."
+  type        = string
+}
+
 variable "private_bucket" {
   description = "Private bucket for the app's database backups and dry-run mail."
   type        = string

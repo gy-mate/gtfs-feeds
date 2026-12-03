@@ -72,10 +72,13 @@ def received(to: str, attachment: tuple[str, bytes] | None = None, subject_text:
 
 
 class Services:
-    def __init__(self, inbox: dict[str, bytes]) -> None:
+    def __init__(self, inbox: dict[str, bytes], sending_fails: bool = False, saving_fails: bool = False) -> None:
         self.inbox = inbox
         self.archived: dict[str, bytes] = {}
         self.sent: list[EmailMessage] = []
+        self.outbox: dict[str, bytes] = {}
+        self.sending_fails = sending_fails
+        self.saving_fails = saving_fails
 
     def mail_services(self) -> MailServices:
         return MailServices(
@@ -83,12 +86,20 @@ class Services:
             read=self.inbox.__getitem__,
             archive=lambda payload, uri: self.archived.__setitem__(uri, payload),
             send=self._send,
+            save_sent=self._save_sent,
         )
 
     def _send(self, message: EmailMessage) -> str:
+        if self.sending_fails:
+            raise ConnectionError("SES is down")
         self.sent.append(message)
 
         return f"ses-{len(self.sent)}"
+
+    def _save_sent(self, message_bytes: bytes, uri: str) -> None:
+        if self.saving_fails:
+            raise ConnectionError("S3 is down")
+        self.outbox[uri] = message_bytes
 
 
 def test_the_date_suffix_follows_how_the_day_is_said() -> None:
@@ -207,6 +218,42 @@ def test_the_first_request_goes_from_a_new_address_with_a_copy_to_the_owner() ->
     assert message["Bcc"] == "owner@example.com"
     assert sent.ses_message_id == "ses-1"
     assert not requests.is_request_due()
+
+
+def test_a_sent_request_is_kept_in_the_outbox_with_its_bcc_header() -> None:
+    services = Services({})
+
+    sent = FoiRequests(MemoryFoiStore(), services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+
+    assert sent is not None
+    [(uri, message_bytes)] = services.outbox.items()
+    assert (
+        uri
+        == "s3://example-mail-bucket/example/outbox/20261116T091700000000Z-kocsiszini-menetek-rendje-2026-11-17-2026-12-16.eml"
+    )
+    assert b"Bcc: owner@example.com" in message_bytes
+    assert f"From: Example Name <{sent.token}@bkv.gy-mate.hu>".encode() in message_bytes
+
+
+def test_a_request_that_could_not_be_sent_is_not_kept() -> None:
+    services = Services({}, sending_fails=True)
+
+    with pytest.raises(ConnectionError):
+        FoiRequests(MemoryFoiStore(), services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+
+    assert services.outbox == {}
+
+
+def test_a_request_still_counts_as_sent_when_keeping_it_fails(caplog: pytest.LogCaptureFixture) -> None:
+    store = MemoryFoiStore()
+    services = Services({}, saving_fails=True)
+
+    with caplog.at_level(logging.ERROR):
+        sent = FoiRequests(store, services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+
+    assert sent is not None and sent.sent_at == NOW
+    assert store.requests()[0].sent_at == NOW
+    assert any("Saving the sent request" in record.getMessage() for record in caplog.records)
 
 
 def test_a_request_a_failed_run_left_unsent_is_sent_with_its_own_token() -> None:

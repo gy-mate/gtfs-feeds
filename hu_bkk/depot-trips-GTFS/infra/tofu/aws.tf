@@ -142,6 +142,12 @@ resource "aws_iam_user_policy" "app_mail" {
         Resource = "${aws_s3_bucket.mail.arn}/${var.foi_inbox_prefix}*"
       },
       {
+        Sid      = "KeepTheSentRequests"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.mail.arn}/${var.foi_outbox_prefix}*"
+      },
+      {
         Sid       = "ListThePrivateFiles"
         Effect    = "Allow"
         Action    = "s3:ListBucket"
