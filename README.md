@@ -45,6 +45,12 @@ Many thanks to the team of [menetrend.app](https://menetrend.app) for helping to
 Based on the former operator's feed by [PTKE](https://dombovar.ptke.hu).
 Its shapes come from OpenStreetMap route relations, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
+### Germany
+
+#### Rheinfähre Neuburg–Neuburgweier
+
+[`de_faehreneuburg`](de_faehreneuburg)
+
 ## Deployment
 
 On pushes to `main`, all changed feeds are zipped and uploaded to my public [AWS S3 bucket](s3://gtfs-gy-mate/).
