@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
+FROM ghcr.io/astral-sh/uv:python3.15-trixie-slim
 
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1

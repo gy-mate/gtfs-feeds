@@ -84,7 +84,7 @@ that is mailed again. The episodes are kept in the app's PostgreSQL, or in memor
 
 ## Development
 
-[uv](https://docs.astral.sh/uv/), Python 3.14.
+[uv](https://docs.astral.sh/uv/), Python 3.15.
 
 ```bash
 uv sync
