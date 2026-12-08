@@ -86,11 +86,14 @@ jelen adatigénylés az Infotv. 29. § (1b) bekezdése alapján nem tagadható m
 és elérhetőségét. Ezen túlmenő adatok megadását az adatkezelő NAIH állásfoglalás szerint nem kérheti, továbbá nem \
 jogosult a személyazonosság ellenőrzésére sem.
 
-Segítő együttműködésüket és munkájukat előre is köszönöm!
+{thanks}
 
 Üdvözlettel:
 {sender_name}
 """
+FIRST_THANKS = "Segítő együttműködésüket és munkájukat előre is köszönöm!"
+THANKS = "Előző adatigénylésemre adott {fast}válaszukat és munkájukat ezúton is köszönöm szépen!"
+FAST_REPLY = datetime.timedelta(days=10)
 
 
 @dataclass(frozen=True)
@@ -134,11 +137,23 @@ def subject(period: Period) -> str:
     return SUBJECT.format(first=period.first.isoformat(), last=period.last.isoformat())
 
 
-def body(period: Period) -> str:
+def thanks(previous: FoiRequest | None) -> str:
+    """Thanks for the reply to the previous request, a fast one if it came within FAST_REPLY; the first request,
+    with nothing to thank for yet, thanks in advance."""
+    if previous is None or previous.sent_at is None or previous.replied_at is None:
+        return FIRST_THANKS
+
+    fast = previous.replied_at - previous.sent_at <= FAST_REPLY
+
+    return THANKS.format(fast="gyors " if fast else "")
+
+
+def body(period: Period, previous: FoiRequest | None = None) -> str:
     return BODY.format(
         first=period.first.isoformat(),
         from_suffix=from_suffix(period.first),
         last=period.last.isoformat(),
+        thanks=thanks(previous),
         sender_name=os.environ["FOI_SENDER_NAME"],
     )
 
@@ -164,13 +179,13 @@ def new_token(used: set[str], choose: Callable[[str], str] = secrets.choice) -> 
             return token
 
 
-def request_message(request: FoiRequest) -> EmailMessage:
+def request_message(request: FoiRequest, previous: FoiRequest | None = None) -> EmailMessage:
     period = Period(request.first_day, request.last_day)
     message = mail.new_message(
         Address(os.environ["FOI_SENDER_NAME"], request.token, mail.mail_domain()),
         os.environ["FOI_RECIPIENT"],
         subject(period),
-        body(period),
+        body(period, previous),
     )
     message["Bcc"] = mail.owner_address()
 
@@ -328,7 +343,8 @@ class FoiRequests:
         request.first_day, request.last_day = period.first, period.last
         self.store.save(request)
 
-        message = request_message(request)
+        previous = max(sent, key=lambda request: request.last_day) if sent else None
+        message = request_message(request, previous)
         # Taken before sending: sending removes the Bcc header.
         message_bytes = message.as_bytes()
         request.ses_message_id = self.services.send(message)

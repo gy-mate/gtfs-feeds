@@ -119,6 +119,41 @@ def test_the_subject_and_body_name_the_period() -> None:
     assert body(period).endswith("előre is köszönöm!\n\nÜdvözlettel:\nExample Name\n")
 
 
+def answered_after(delay: datetime.timedelta) -> FoiRequest:
+    answered = request("abc123", day(11, 17), day(12, 16), replied=True)
+    answered.replied_at = NOW + delay
+
+    return answered
+
+
+def test_a_reply_within_10_days_is_thanked_as_fast() -> None:
+    period = Period(day(12, 17), day(12, 31))
+    fast = "Előző adatigénylésemre adott gyors válaszukat és munkájukat ezúton is köszönöm szépen!\n"
+
+    assert fast in body(period, answered_after(datetime.timedelta(days=6)))
+    assert fast in body(period, answered_after(datetime.timedelta(days=10)))
+
+
+def test_a_slower_reply_is_thanked_without_fast() -> None:
+    period = Period(day(12, 17), day(12, 31))
+
+    assert "Előző adatigénylésemre adott válaszukat és munkájukat ezúton is köszönöm szépen!\n" in body(
+        period, answered_after(datetime.timedelta(days=11))
+    )
+
+
+def test_the_next_request_thanks_for_the_previous_reply() -> None:
+    store = MemoryFoiStore()
+    store.save(answered_after(datetime.timedelta(days=5, hours=6)))
+    services = Services({})
+    later = NOW + datetime.timedelta(days=15)
+
+    FoiRequests(store, services.mail_services(), clock=lambda: later).send_due_request(COVERAGE)
+
+    text = services.sent[0].get_body(("plain",))
+    assert text is not None and "adott gyors válaszukat" in text.get_content()
+
+
 def test_the_first_request_asks_for_the_next_30_days() -> None:
     assert next_period([], TODAY, COVERAGE) == Period(day(11, 17), day(12, 16))
 
