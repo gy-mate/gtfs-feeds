@@ -64,7 +64,7 @@ The settings named here in capitals are in `.env` (see [`.env.example`](.env.exa
   `.zip` (BKV sends one sheet per day). Each valid sheet is archived as `s3://$PUBLIC_BUCKET/$FOI_EXPORT_KEY`, under
   its own reference day; a sheet sent again for the same day replaces the earlier one. A reply whose sheets aren't
   valid, or no valid reply 35 days after a request, is reported as an error until a valid one comes.
-- **State.** The requests and the mail they received are kept in the app's PostgreSQL.
+- **State.** The requests and the mail they received are kept in the app's PostgreSQL, in its `mail` schema.
 - **Dry run.** While `MAIL_DRY_RUN` is `true`, nothing is sent: each mail the app would send (requests, forwards,
   error mail) is saved whole as an `.eml` under `s3://$PRIVATE_BUCKET/$MAIL_DRY_RUN_PREFIX`, to open in a mail app,
   and a FOI run records nothing, so the first real run still sends the first request.
@@ -90,6 +90,9 @@ uv run depot-trips-gtfs BKV verify-paths --gtfs budapest_gtfs.zip --sheet sheet.
 uv run depot-trips-gtfs BKV foi --dry-run  # the request that is due, printed; with POSTGRES_HOST, from the real state
 uv run ruff format && uv run ruff check && uv run ty check && uv run pytest
 ```
+
+The database tests start a throwaway `postgres:18` container and remove it afterwards; without Docker they are
+skipped.
 
 ## Deployment
 

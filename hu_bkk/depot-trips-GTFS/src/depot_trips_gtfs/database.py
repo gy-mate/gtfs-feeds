@@ -14,6 +14,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 # Any constant shared by every process that migrates: the FOI job, the hourly build and the realtime server.
 MIGRATION_LOCK_KEY = 4_220_261_116
+# The FOI requests and the mail they receive; the app's error episodes stay in public.
+MAIL_SCHEMA = "mail"
 
 type MailVerdict = Literal["valid_export", "invalid_export", "no_attachment", "unknown_recipient"]
 
@@ -30,6 +32,7 @@ class FoiRequest(Base):
     """One freedom-of-information request to BKV, sent from its own address `<token>@<mail domain>`."""
 
     __tablename__ = "foi_requests"
+    __table_args__ = {"schema": MAIL_SCHEMA}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     token: Mapped[str] = mapped_column(String(6), unique=True)
@@ -50,13 +53,14 @@ class ReceivedMail(Base):
     """A mail SES received and stored in S3, and what the app made of it."""
 
     __tablename__ = "received_mail"
+    __table_args__ = {"schema": MAIL_SCHEMA}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     s3_uri: Mapped[str] = mapped_column(unique=True)
     message_id: Mapped[str | None]
     received_at: Mapped[datetime.datetime]
     recipient: Mapped[str | None]
-    request_id: Mapped[int | None] = mapped_column(ForeignKey("foi_requests.id"))
+    request_id: Mapped[int | None] = mapped_column(ForeignKey(f"{MAIL_SCHEMA}.foi_requests.id"))
     sender: Mapped[str | None]
     subject: Mapped[str | None]
     attachment_names: Mapped[list[str]]
