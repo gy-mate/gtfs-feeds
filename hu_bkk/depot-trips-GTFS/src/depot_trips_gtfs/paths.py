@@ -98,11 +98,17 @@ class TramNetwork:
         depot_stop_ids_by_code: dict[str, str],
         extra_stops: list[Stop],
         track_joins_by_gate: dict[str, tuple[str, ...]],
+        skipped_stop_ids: frozenset[str] = frozenset(),
+        depot_departure_stop_ids_by_code: dict[str, str] | None = None,
     ) -> None:
         """`depot_stop_ids_by_code` maps the operator's depot codes to gate stops; `extra_stops` are gates the feed
-        lacks; `track_joins_by_gate` lists, for a gate, the stops its tracks lead to, where they're known."""
+        lacks; `track_joins_by_gate` lists, for a gate, the stops its tracks lead to, where they're known.
+        `skipped_stop_ids` are stops the feed's trips call at that don't exist: the hops around them become one.
+        `depot_departure_stop_ids_by_code` are the gates runs leaving a depot start at, where they differ from the one
+        runs arriving end at."""
         self.stops: dict[str, Stop] = feed.stops | {stop.stop_id: stop for stop in extra_stops}
         self.depot_stop_ids = depot_stop_ids_by_code
+        self.depot_departure_stop_ids = depot_departure_stop_ids_by_code or {}
         self.track_joins_by_gate = track_joins_by_gate
         self.graph = networkx.DiGraph()
 
@@ -112,13 +118,14 @@ class TramNetwork:
         self.lines_at_stop: dict[str, set[str]] = defaultdict(set)
         for trip_id, trip_stops in feed.trip_stops.items():
             line = feed.routes.get(feed.trips[trip_id].route_id, "")
-            for stop_id in trip_stops.stop_ids:
-                self.lines_at_stop[stop_id].add(line)
+            kept = [index for index, stop_id in enumerate(trip_stops.stop_ids) if stop_id not in skipped_stop_ids]
+            for index in kept:
+                self.lines_at_stop[trip_stops.stop_ids[index]].add(line)
 
-            hops = zip(trip_stops.stop_ids, trip_stops.stop_ids[1:], strict=False)
-            for index, (from_id, to_id) in enumerate(hops):
-                running_seconds[(from_id, to_id)].append(trip_stops.arrivals[index + 1] - trip_stops.departures[index])
-                metres = trip_stops.distances[index + 1] - trip_stops.distances[index]
+            for index, next_index in zip(kept, kept[1:], strict=False):
+                from_id, to_id = trip_stops.stop_ids[index], trip_stops.stop_ids[next_index]
+                running_seconds[(from_id, to_id)].append(trip_stops.arrivals[next_index] - trip_stops.departures[index])
+                metres = trip_stops.distances[next_index] - trip_stops.distances[index]
                 if math.isfinite(metres) and metres > 0:
                     running_metres[(from_id, to_id)].append(metres)
                 lines[(from_id, to_id)].add(line)
@@ -139,7 +146,7 @@ class TramNetwork:
 
         # Gates are where runs start or end, never stops they pass: the depots, and stops no tram trip serves.
         self.gate_stop_ids: set[str] = set()
-        for depot_stop_id in sorted(set(self.depot_stop_ids.values())):
+        for depot_stop_id in sorted({*self.depot_stop_ids.values(), *self.depot_departure_stop_ids.values()}):
             self._join_gate(depot_stop_id)
 
     def _join_turning_loops(self, feed: TramFeed) -> None:
@@ -210,7 +217,11 @@ class TramNetwork:
 
         return {stop_id: metres for stop_id, metres in distances.items() if metres <= radius}
 
-    def endpoints(self, code: str, name: str) -> list[str]:
+    def endpoints(self, code: str, name: str, departing: bool = False) -> list[str]:
+        """The stops a run may start (`departing`) or end at for the sheet's code and name."""
+        if departing and code in self.depot_departure_stop_ids:
+            return [self.depot_departure_stop_ids[code]]
+
         if code in self.depot_stop_ids:
             return [self.depot_stop_ids[code]]
 
@@ -342,10 +353,10 @@ class PathFinder:
             except UnknownStopError:
                 continue
 
-            if resolution.status in ("unique", "override"):
-                gate = (
-                    resolution.stop_ids[0] if run.from_code in self.network.depot_stop_ids else resolution.stop_ids[-1]
-                )
+            # Only paths that reach the depot's gate: one the paths file ends at the last stop before it says nothing of
+            # the track inside.
+            gate = resolution.stop_ids[0] if run.from_code in self.network.depot_stop_ids else resolution.stop_ids[-1]
+            if resolution.status in ("unique", "override") and gate in self.network.gate_stop_ids:
                 differences[gate].append(run.sheet_metres - self.network.candidate(resolution.stop_ids).metres)
 
         self.depot_allowances = {
@@ -363,15 +374,17 @@ class PathFinder:
         return candidate.metres + sum(self.depot_allowances.get(stop_id, 0.0) for stop_id in ends)
 
     def fits(self, candidate: Candidate, sheet_metres: int) -> bool:
-        tolerance = max(LENGTH_TOLERANCE_SHARE * sheet_metres, LENGTH_TOLERANCE_METRES)
+        return abs(sheet_metres - self.expected_metres(candidate)) <= self._tolerance(sheet_metres)
 
-        return abs(sheet_metres - self.expected_metres(candidate)) <= tolerance
+    @staticmethod
+    def _tolerance(sheet_metres: int) -> float:
+        return max(LENGTH_TOLERANCE_SHARE * sheet_metres, LENGTH_TOLERANCE_METRES)
 
     def _resolve(self, run: RunEnds) -> Resolution:
         if (run.from_code, run.to_code) in self.overrides:
             return self._overridden(run)
 
-        sources = self.network.endpoints(run.from_code, run.from_name)
+        sources = self.network.endpoints(run.from_code, run.from_name, departing=True)
         targets = self.network.endpoints(run.to_code, run.to_name)
         candidates = self._distinct_candidates(sources, targets)
         plausible = self._plausible(candidates, run.scheduled_seconds)
@@ -434,7 +447,14 @@ class PathFinder:
             override = next((o for o in overrides if o.length is None), overrides[0])
 
         candidate = self.network.candidate(override.stop_ids)
-        length_off = run.sheet_metres is not None and not self.fits(candidate, run.sheet_metres)
+        # A path settled for its route's length fits that length, even where it can't show all of it, e.g. one that
+        # starts at the first stop after a depot exit no gate stands for.
+        confirmed = (
+            run.sheet_metres is not None
+            and override.length is not None
+            and abs(run.sheet_metres - override.length) <= self._tolerance(run.sheet_metres)
+        )
+        length_off = run.sheet_metres is not None and not confirmed and not self.fits(candidate, run.sheet_metres)
 
         return Resolution(
             run.from_code,

@@ -479,26 +479,27 @@
     - "F01271" # Hidegkuti Nándor Stadion
     - "009644" # Hungária kocsiszín (kapu)
 
-# P18 (your path): Baross kocsiszín → Blaha Lujza tér M, along Dobozi utca past the 37A's stop there, to the 28/62
-# Népszínház utca terminus.
+# P18 and length review L01 (your path; Útv. vez. RH68: 1,320 m, N875, SD20: 1,330 m): Baross kocsiszín → Blaha
+# Lujza tér M, out of the depot's northwest exit, past no stop before Teleki László tér, so the path starts there;
+# along Dobozi utca to the 28/62 Népszínház utca terminus.
 - from: "003111"
   to: "002103"
+  length: 1320
   stops:
-    - "047875" # Orczy tér (Baross kocsiszín)
-    - "050135" # Teleki László tér (Dobozi utca)
     - "F01331" # Teleki László tér
     - "F01301" # II. János Pál pápa tér M
     - "009753" # Blaha Lujza tér M (Népszínház utca)
 
-# P19 (your path): Blaha Lujza tér M → Baross kocsiszín, the same way back.
+# Length review L05 (your path; Útv. vez. NN48, OJ56, RH70: 1,201 m, NJ14: 1,204 m): Blaha Lujza tér M → Baross
+# kocsiszín, along Dobozi utca into the depot's northwest exit, past no stop after Teleki László tér, so the path
+# ends there.
 - from: "002103"
   to: "003111"
+  length: 1201
   stops:
     - "F01298" # Blaha Lujza tér M (Népszínház utca)
     - "F01300" # II. János Pál pápa tér M
     - "F01330" # Teleki László tér
-    - "050135" # Teleki László tér (Dobozi utca)
-    - "047875" # Orczy tér (Baross kocsiszín)
 
 # Platform choices where a path passes two platforms of one stop in a row.
 
@@ -538,28 +539,44 @@
     - "F01568" # Mázsa utca
     - "F01646" # Kőbánya alsó vasútállomás
 
-# Baross kocsiszín ↔ Hidegkuti Nándor Stadion: along Dobozi utca, past the 37A's stop there, which isn't public for
-# these runs either, so their published trips start or end beyond it.
+# Length review L03 (your path; Útv. vez. of 1,819 and 1,850 m): Baross kocsiszín → Hidegkuti Nándor Stadion, out of
+# the depot's northwest exit on its yard track (https://www.openstreetmap.org/way/95194424), reversing at the switch
+# https://www.openstreetmap.org/node/292223804 onto the siding past Magdolna utca, so the path starts there.
 - from: "003111"
   to: "009610"
+  length: 1819
   stops:
-    - "047875" # Orczy tér (Baross kocsiszín)
-    - "050135" # Teleki László tér (Dobozi utca)
     - "F01214" # Magdolna utca
     - "F01281" # Salgótarjáni utca, temető
     - "F01279" # Asztalos Sándor út
     - "F01271" # Hidegkuti Nándor Stadion
 
+# Length review L02 (your path; 1,689 m): Baross kocsiszín → Hidegkuti Nándor Stadion, out of the depot along
+# https://www.openstreetmap.org/way/95194431 and https://www.openstreetmap.org/way/1223210959 to Orczy tér, past no
+# stop before it, so the path starts there; then up Magdolna utca and back along the siding.
 - from: "003111"
   to: "F01271"
+  length: 1689
   stops:
-    - "047875" # Orczy tér (Baross kocsiszín)
-    - "050135" # Teleki László tér (Dobozi utca)
+    - "F01220" # Orczy tér
+    - "F01215" # Magdolna utca
     - "F01214" # Magdolna utca
     - "F01281" # Salgótarjáni utca, temető
     - "F01279" # Asztalos Sándor út
     - "F01271" # Hidegkuti Nándor Stadion
 
+# Length review L04 (your path; 2,022 m): Baross kocsiszín → Keleti pályaudvar M, out of the depot the same way to
+# Orczy tér, then along Magdolna utca and Dologház utca.
+- from: "003111"
+  to: "002105"
+  length: 2022
+  stops:
+    - "F01220" # Orczy tér
+    - "F01215" # Magdolna utca
+    - "F01310" # Dologház utca
+    - "F01311" # Keleti pályaudvar M
+
+# Hidegkuti Nándor Stadion → Baross kocsiszín: along the siding past Magdolna utca into the depot.
 - from: "009610"
   to: "003111"
   stops:
@@ -567,7 +584,6 @@
     - "F01278" # Asztalos Sándor út
     - "F01280" # Salgótarjáni utca, temető
     - "F01184" # Magdolna utca
-    - "050135" # Teleki László tér (Dobozi utca)
     - "047875" # Orczy tér (Baross kocsiszín)
 
 - from: "F01274"
@@ -577,7 +593,6 @@
     - "F01278" # Asztalos Sándor út
     - "F01280" # Salgótarjáni utca, temető
     - "F01184" # Magdolna utca
-    - "050135" # Teleki László tér (Dobozi utca)
     - "047875" # Orczy tér (Baross kocsiszín)
 
 # Line 19/41 pull-outs Szépilona kocsiszín → Bécsi út / Vörösvári út: at Széll Kálmán tér M, only F02477.
@@ -799,11 +814,11 @@
     - "008003" # Budagyöngye
     - "009640" # Szépilona kocsiszín
 
-# December P02: Baross kocsiszín → Sörgyár, along Kőbányai út, line 37A's own route.
+# December P02: Baross kocsiszín → Sörgyár, out of the depot southeast from 044301, its stop in that direction, then
+# along Kőbányai út, line 37A's own route.
 - from: "003111"
   to: "044519"
   stops:
-    - "047875" # Orczy tér (Baross kocsiszín)
     - "044301" # Orczy tér (Baross kocsiszín)
     - "F01181" # Kőbányai út 21.
     - "F01263" # Kőbányai út 31.
@@ -817,12 +832,13 @@
     - "F01624" # Élessarok
     - "F01619" # Sörgyár
 
-# December P03: Baross kocsiszín → Tél utca / Pozsonyi utca, out of the depot to Magdolna utca and Salgótarjáni utca,
-# then along the Hungária körút to Angyalföld.
+# December P03 (Útv. vez. CSO0: 10,202 m): Baross kocsiszín → Tél utca / Pozsonyi utca, out of the depot's northwest
+# exit, reversing at the switch onto the siding past Magdolna utca, so the path starts there; then Salgótarjáni utca
+# and along the Hungária körút to Angyalföld.
 - from: "003111"
   to: "011490"
+  length: 10202
   stops:
-    - "047875" # Orczy tér (Baross kocsiszín)
     - "F01214" # Magdolna utca
     - "F01281" # Salgótarjáni utca, temető
     - "F01279" # Asztalos Sándor út

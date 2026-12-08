@@ -1,10 +1,11 @@
 """Where the sheet's depot codes (0031xx) are in GTFS, and the depot gates BKK's feed lacks, read from OSM."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
-from depot_trips_gtfs.gtfs import Stop
+from depot_trips_gtfs.gtfs import Stop, TramFeed
+from depot_trips_gtfs.paths import TramNetwork
 
 OSM_NODE_URL = "https://api.openstreetmap.org/api/0.6/node/{node_id}.json"
 USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
@@ -35,6 +36,10 @@ class Depot:
     passengers_use_gate: bool = False
     pull_ins_alight_at_gate_from: tuple[str, ...] = ()
     osm_area: str = ""
+    # Where runs leaving the depot start, when that is another stop than `gate`, where they arrive, and where its
+    # tracks lead.
+    departure_gate: str | None = None
+    departure_track_joins: tuple[str, ...] = ()
 
 
 # Keyed by the sheet's depot code. A depot either has a gate stop in BKK's feed, or an OSM node whose ref:bkk becomes
@@ -69,10 +74,15 @@ DEPOTS = {
     "003111": Depot(
         "Baross kocsiszín",
         gate=GateStop("047875", "Orczy tér (Baross kocsiszín)", 47.489544, 19.090388),
-        # Its tracks lead out onto Orczy tér and, along Dobozi utca, to Teleki László tér.
-        track_joins=("044301", "F01219", "F01220", "050135", "F01330"),
+        # Runs arrive at 047875 and leave southeast from 044301, its stop in that direction, as BKK's own trips do.
+        # Its tracks lead out onto Orczy tér and, along Dobozi utca, to Teleki László tér. Runs leaving or arriving by
+        # its northwest exit, or along the ways to Orczy tér, pass neither; paths.yaml starts or ends them at their
+        # first or last stop.
+        track_joins=("F01219", "F01220", "F01330"),
         passengers_use_gate=True,
         osm_area="way/95352710",
+        departure_gate="044301",
+        departure_track_joins=("F01181",),
     ),
     "003112": Depot(
         "Angyalföld kocsiszín",
@@ -102,8 +112,15 @@ DEPOTS = {
 DEPOT_CODE_PREFIX = "0031"
 
 # Stops passengers of no depot run may use. A pull-out passing one is published from the stop after it, a pull-in
-# up to the stop before it.
-NON_PUBLIC_STOP_IDS = frozenset({"050135"})  # Teleki László tér (Dobozi utca), on the 37A's turning tracks
+# up to the stop before it. None at the moment.
+NON_PUBLIC_STOP_IDS: frozenset[str] = frozenset()
+
+# Stops BKK's feed has but the street doesn't, which the tram network skips: no depot run's path passes them.
+NONEXISTENT_STOP_IDS = frozenset(
+    {
+        "050135",  # Teleki László tér (Dobozi utca), on the 37A's turning tracks in BKK's feed
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -126,6 +143,20 @@ class DepotStops:
     new_stop_wheelchair_boarding: dict[str, str]
     track_joins_by_stop_id: dict[str, tuple[str, ...]]
     publishing_rules: PublishingRules
+    # The gates runs leaving a depot start at, where it has one apart from `stop_ids_by_code`'s.
+    departure_stop_ids_by_code: dict[str, str] = field(default_factory=dict)
+
+
+def tram_network(feed: TramFeed, depot_stops: DepotStops) -> TramNetwork:
+    """BKV's tram network: BKK's tram tracks, the depots' gates and tracks, without the stops that don't exist."""
+    return TramNetwork(
+        feed,
+        depot_stops.stop_ids_by_code,
+        depot_stops.new_stops,
+        depot_stops.track_joins_by_stop_id,
+        skipped_stop_ids=NONEXISTENT_STOP_IDS,
+        depot_departure_stop_ids_by_code=depot_stops.departure_stop_ids_by_code,
+    )
 
 
 def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> DepotStops:
@@ -134,7 +165,12 @@ def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> Depot
     wheelchair_boarding = {}
     track_joins_by_stop_id = {}
 
+    departure_stop_ids_by_code = {}
     for code, depot in DEPOTS.items():
+        if depot.departure_gate is not None:
+            departure_stop_ids_by_code[code] = depot.departure_gate
+            track_joins_by_stop_id[depot.departure_gate] = depot.departure_track_joins
+
         if depot.gate is not None:
             track_joins_by_stop_id[depot.gate.stop_id] = depot.track_joins
             stop_ids_by_code[code] = depot.gate.stop_id
@@ -159,7 +195,11 @@ def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> Depot
 
     publishing_rules = PublishingRules(
         closed_gates=frozenset(
-            stop_ids_by_code[code] for code, depot in DEPOTS.items() if not depot.passengers_use_gate
+            stop_id
+            for code, depot in DEPOTS.items()
+            if not depot.passengers_use_gate
+            for stop_id in (stop_ids_by_code[code], departure_stop_ids_by_code.get(code))
+            if stop_id is not None
         ),
         pull_in_openings={
             stop_ids_by_code[code]: frozenset(depot.pull_ins_alight_at_gate_from)
@@ -169,7 +209,14 @@ def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> Depot
         non_public_stops=NON_PUBLIC_STOP_IDS,
     )
 
-    return DepotStops(stop_ids_by_code, new_stops, wheelchair_boarding, track_joins_by_stop_id, publishing_rules)
+    return DepotStops(
+        stop_ids_by_code,
+        new_stops,
+        wheelchair_boarding,
+        track_joins_by_stop_id,
+        publishing_rules,
+        departure_stop_ids_by_code,
+    )
 
 
 def stop_rows(depot_stops: DepotStops) -> list[dict[str, str]]:

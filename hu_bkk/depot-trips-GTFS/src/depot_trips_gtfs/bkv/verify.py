@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from depot_trips_gtfs.bkv.build import BUDAPEST_OSM_RELATION
-from depot_trips_gtfs.bkv.depots import DEPOT_CODE_PREFIX, DEPOTS, resolve_depot_stops
+from depot_trips_gtfs.bkv.depots import DEPOT_CODE_PREFIX, DEPOTS, resolve_depot_stops, tram_network
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE
 from depot_trips_gtfs.bkv.sheet import Activity, Chain, read_sheet
 from depot_trips_gtfs.gtfs import GtfsArchive, TramFeed
@@ -109,7 +109,7 @@ def verify_paths(gtfs_path: Path, sheet_path: Path, observed_gtfs_path: Path, sn
     with httpx.Client(timeout=30) as client:
         depot_stops = resolve_depot_stops(set(feed.stops), client)
 
-    network = TramNetwork(feed, depot_stops.stop_ids_by_code, depot_stops.new_stops, depot_stops.track_joins_by_stop_id)
+    network = tram_network(feed, depot_stops)
     finder = PathFinder(network, load_overrides(PATHS_FILE))
     planned = _planned_paths(sheet.chains_with_passengers, network, finder)
     logger.info("%d pairs of terminus and depot in the sheet", len(planned))

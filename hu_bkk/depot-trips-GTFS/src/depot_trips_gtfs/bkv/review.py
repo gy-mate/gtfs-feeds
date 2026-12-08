@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 
-from depot_trips_gtfs.bkv.depots import resolve_depot_stops
+from depot_trips_gtfs.bkv.depots import resolve_depot_stops, tram_network
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE
 from depot_trips_gtfs.bkv.schedule import run_ends
 from depot_trips_gtfs.bkv.sheet import read_sheet
@@ -43,7 +43,7 @@ def review_paths(gtfs_path: Path, sheet_paths: Sequence[Path], report_path: Path
     with httpx.Client(timeout=30) as client:
         depot_stops = resolve_depot_stops(set(feed.stops), client)
 
-    network = TramNetwork(feed, depot_stops.stop_ids_by_code, depot_stops.new_stops, depot_stops.track_joins_by_stop_id)
+    network = tram_network(feed, depot_stops)
     finder = PathFinder(network, load_overrides(PATHS_FILE))
     allowances = finder.learn_depot_allowances(run_ends(row) for sheet in sheets for row in sheet.rows)
 

@@ -106,6 +106,47 @@ def test_a_path_from_the_paths_file_that_misfits_is_flagged() -> None:
     assert (misfit.status, misfit.stop_ids, misfit.length_off) == ("override", ("A", "B", "D"), True)
 
 
+def test_a_stop_that_doesnt_exist_is_skipped_and_its_hops_joined() -> None:
+    network = TramNetwork(feed(lines=("X",)), {}, [], {}, skipped_stop_ids=frozenset({"B"}))
+
+    assert "B" not in network.graph
+    assert (network.hop_metres("A", "D"), network.hop_seconds("A", "D")) == (1000, 240)
+
+
+def test_a_path_settled_for_its_length_fits_it_even_where_it_is_shorter() -> None:
+    # The paths file's path starts at the first stop after a depot exit without a gate: shorter than the route.
+    paths = finder(overrides={("DEP", "D"): (Override(("B", "D"), 1700),)}, depot=True)
+
+    settled = paths.resolve("DEP", "Depot", "D", "D stop", 240, 1720)
+    other_route = paths.resolve("DEP", "Depot", "D", "D stop", 240, 3000)
+
+    assert (settled.stop_ids, settled.length_off) == (("B", "D"), False)
+    assert other_route.length_off
+
+
+def test_runs_leave_a_depot_from_its_departure_gate_and_arrive_at_its_gate() -> None:
+    departure = Stop("H", "Depot departure", 47.4985, 19.0005)
+    network = TramNetwork(
+        feed(lines=("X",)),
+        {"DEP": "G"},
+        [GATE, departure],
+        {"G": ("A",), "H": ("A",)},
+        depot_departure_stop_ids_by_code={"DEP": "H"},
+    )
+    paths = PathFinder(network, {})
+
+    assert paths.resolve("DEP", "Depot", "D", "D stop", 600).stop_ids[0] == "H"
+    assert paths.resolve("A", "A stop", "DEP", "Depot", 300).stop_ids[-1] == "G"
+
+
+def test_paths_ending_before_the_gate_teach_nothing_of_the_depot() -> None:
+    paths = finder(lines=("X",), overrides={("DEP", "D"): (Override(("B", "D")),)}, depot=True)
+
+    allowances = paths.learn_depot_allowances([RunEnds("DEP", "Depot", "D", "D stop", 600, 1700)])
+
+    assert allowances == {}
+
+
 HEADER_OCTOBER = ["Visz.", "MR típ", "Nap-típ", "Forg. szám", "Tev.", "Kezd", "Végez"]
 HEADER_OCTOBER += ["Kezdés helye", "Megnevezés", "Végzés helye", "Megnevezés", "Utas"]
 HEADER_DECEMBER = HEADER_OCTOBER + ["MR száma", "Tev. visz.", "Tev. forgsz.", "Útv. vez.", "Útv. hossz"]

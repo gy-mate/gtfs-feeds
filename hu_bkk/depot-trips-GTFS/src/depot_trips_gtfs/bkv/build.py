@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows
+from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows, tram_network
 from depot_trips_gtfs.bkv.feed_store import BkkRows, FeedStore, ProcessedDay, SheetSource, content_sha256
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE
 from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, run_ends
@@ -30,7 +30,7 @@ from depot_trips_gtfs.bkv.sheet import read_sheet
 from depot_trips_gtfs.database import BuiltDay, engine_from_environment, upgrade
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, write_feed
 from depot_trips_gtfs.notify import utc_now
-from depot_trips_gtfs.paths import PathFinder, TramNetwork, load_overrides
+from depot_trips_gtfs.paths import PathFinder, load_overrides
 from depot_trips_gtfs.shapes import Shape, ShapeBuilder
 from depot_trips_gtfs.storage import download_http, list_objects, local_copy
 from depot_trips_gtfs.storage import upload as upload_file
@@ -199,7 +199,7 @@ def process(archive: GtfsArchive, todo: list[SheetSource], downloads_dir: Path) 
     with httpx.Client(timeout=30) as client:
         depot_stops = resolve_depot_stops(set(feed.stops), client)
 
-    network = TramNetwork(feed, depot_stops.stop_ids_by_code, depot_stops.new_stops, depot_stops.track_joins_by_stop_id)
+    network = tram_network(feed, depot_stops)
     finder = PathFinder(network, load_overrides(PATHS_FILE))
     services_by_day = defaultdict(set)
     for service_id, dates in feed.service_dates.items():
