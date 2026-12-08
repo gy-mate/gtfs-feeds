@@ -32,6 +32,8 @@ class FoiRequest(Base):
     first_day: Mapped[datetime.date]
     last_day: Mapped[datetime.date]
     created_at: Mapped[datetime.datetime]
+    # The moment, chosen when the request may first go, it is sent at.
+    send_after: Mapped[datetime.datetime | None]
     sent_at: Mapped[datetime.datetime | None]
     ses_message_id: Mapped[str | None]
     replied_at: Mapped[datetime.datetime | None]

@@ -50,6 +50,15 @@ The settings named here in capitals are in `.env` (see [`.env.example`](.env.exa
 - **For which days.** The first request asks for the next 30 days. Once a reply brings a valid export (an `.xlsx`
   whose runs read like the sheet's), the next asks for the 15 days after the last ones asked for. No request asks for
   days past BKK's current GTFS (its `feed_info.txt`, read with Range requests) or days already past.
+- **When.** All times are Budapest time.
+  - **After a reply:** the next request goes 10 BKV working days before the last day asked for. After a reply within
+    15 days, it also waits until the 2nd working day after the reply; after a slower one, only 3 hours.
+  - **BKV working days:** weekdays without Hungary's holidays (the `holidays` package). The leave the person
+    answering probably takes doesn't count either: Christmas Eve's week, Dec 27–31, the rest of New Year's week, and
+    about 5 more days in the year's best-placed gaps between holidays.
+  - **The moment:** a request goes between 08:00 and 23:30, at a random second within the hour after it may, and
+    never on a later day than that.
+  - **The thanks:** each request thanks BKV for the previous reply, "gyors" if it came within 10 days.
 - **The replies.** SES stores every mail to the subdomain under `s3://$MAIL_BUCKET/$FOI_INBOX_PREFIX`, and the app
   forwards each to `$MAIL_OWNER`, with the original attached. A valid export is archived as
   `s3://$PUBLIC_BUCKET/$FOI_EXPORT_KEY`. A reply whose attachments aren't valid, or no valid reply 35 days after a

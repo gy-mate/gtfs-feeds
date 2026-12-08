@@ -1,6 +1,7 @@
 import datetime
 import io
 import logging
+from collections.abc import Callable
 from email.message import EmailMessage
 
 import openpyxl
@@ -102,6 +103,26 @@ class Services:
         self.outbox[uri] = message_bytes
 
 
+def foi_requests(
+    store: MemoryFoiStore,
+    services: Services,
+    now: datetime.datetime = NOW,
+    waits: list[float] | None = None,
+    random_seconds: Callable[[int], int] = lambda most: 0,
+) -> FoiRequests:
+    return FoiRequests(
+        store,
+        services.mail_services(),
+        clock=lambda: now,
+        wait=(waits if waits is not None else []).append,
+        random_seconds=random_seconds,
+    )
+
+
+def local(text: str) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(text).replace(tzinfo=foi.LOCAL_TIMEZONE)
+
+
 def test_the_date_suffix_follows_how_the_day_is_said() -> None:
     back_vowel_days = [number for number in range(1, 32) if from_suffix(datetime.date(2026, 12, number)) == "-tól"]
 
@@ -146,9 +167,8 @@ def test_the_next_request_thanks_for_the_previous_reply() -> None:
     store = MemoryFoiStore()
     store.save(answered_after(datetime.timedelta(days=5, hours=6)))
     services = Services({})
-    later = NOW + datetime.timedelta(days=15)
 
-    FoiRequests(store, services.mail_services(), clock=lambda: later).send_due_request(COVERAGE)
+    foi_requests(store, services, now=local("2026-12-02T10:17")).send_due_request(COVERAGE)
 
     text = services.sent[0].get_body(("plain",))
     assert text is not None and "adott gyors válaszukat" in text.get_content()
@@ -182,6 +202,69 @@ def test_a_request_never_asks_for_days_beyond_the_gtfs() -> None:
     assert next_period([request("def456", day(12, 17), day(12, 24), replied=True)], day(12, 1), short_coverage) is None
 
 
+LONG_COVERAGE = (datetime.date(2026, 12, 7), datetime.date(2027, 2, 1))
+
+
+def answered_fxardt() -> FoiRequest:
+    """The first request, answered in 5 days and 6 hours."""
+    answered = request("fxardt", day(12, 3), datetime.date(2027, 1, 1), replied=True)
+    answered.sent_at = datetime.datetime(2026, 12, 2, 22, 57, tzinfo=datetime.UTC)
+    answered.replied_at = datetime.datetime(2026, 12, 8, 5, 38, tzinfo=datetime.UTC)
+
+    return answered
+
+
+def test_the_next_request_waits_two_working_days_after_a_fast_reply() -> None:
+    store = MemoryFoiStore()
+    store.save(answered_fxardt())
+    services = Services({})
+
+    assert foi_requests(store, services, now=local("2026-12-09T23:59")).send_due_request(LONG_COVERAGE) is None
+    assert len(store.requests()) == 1
+    assert services.sent == []
+
+
+def test_the_request_gets_its_moment_once_and_goes_at_it() -> None:
+    store = MemoryFoiStore()
+    store.save(answered_fxardt())
+    services = Services({})
+    waits: list[float] = []
+
+    midnight_run = foi_requests(store, services, now=local("2026-12-10T00:17"), random_seconds=lambda most: most)
+    assert midnight_run.send_due_request(LONG_COVERAGE) is None
+    [_, planned] = store.requests()
+    assert planned.send_after == local("2026-12-10T08:59:59")
+
+    foi_requests(store, services, now=local("2026-12-10T07:17")).send_due_request(LONG_COVERAGE)
+    assert store.requests()[1].send_after == local("2026-12-10T08:59:59")
+    assert services.sent == []
+
+    sent = foi_requests(store, services, now=local("2026-12-10T08:17"), waits=waits).send_due_request(LONG_COVERAGE)
+    assert waits == [42 * 60 + 59]
+    assert sent is planned
+    assert (sent.first_day, sent.last_day) == (datetime.date(2027, 1, 2), datetime.date(2027, 1, 16))
+    assert services.sent[0]["Subject"] == "Kocsiszíni menetek rendje, 2027-01-02 – 2027-01-16"
+
+
+def test_the_moment_stays_within_the_sending_hours_of_its_day() -> None:
+    def latest(earliest: str) -> datetime.datetime:
+        return foi.human_moment(local(earliest), random_seconds=lambda most: most)
+
+    assert foi.human_moment(local("2026-12-10T05:00"), random_seconds=lambda most: 0) == local("2026-12-10T08:00")
+    assert latest("2026-12-10T05:00") == local("2026-12-10T08:59:59")
+    assert latest("2026-12-10T14:23") == local("2026-12-10T15:22:59")
+    assert latest("2026-12-10T23:00") == local("2026-12-10T23:30")
+    assert latest("2026-12-10T23:45") == local("2026-12-11T08:59:59")
+
+
+def test_a_slow_reply_lets_the_next_request_go_three_hours_after_it() -> None:
+    answered = request("slow01", day(11, 1), day(12, 1), replied=True)
+    answered.sent_at = local("2026-10-31T10:00")
+    answered.replied_at = local("2026-11-20T14:00")
+
+    assert foi.may_go_from(answered) == local("2026-11-20T17:00")
+
+
 def test_new_tokens_avoid_used_ones() -> None:
     draws = iter("abc123" + "abc123" + "xyz789")
 
@@ -205,7 +288,7 @@ def test_replies_are_recorded_archived_and_forwarded_once() -> None:
             "s3://example-mail-bucket/example/inbox/4": received("zzz999@bkv.gy-mate.hu", subject_text="Hírlevél"),
         }
     )
-    requests = FoiRequests(store, services.mail_services(), clock=lambda: NOW)
+    requests = foi_requests(store, services)
 
     requests.ingest_inbox()
     requests.forward_pending()
@@ -241,7 +324,7 @@ def test_replies_are_recorded_archived_and_forwarded_once() -> None:
 def test_the_first_request_goes_from_a_new_address_with_a_copy_to_the_owner() -> None:
     store = MemoryFoiStore()
     services = Services({})
-    requests = FoiRequests(store, services.mail_services(), clock=lambda: NOW)
+    requests = foi_requests(store, services)
 
     assert requests.is_request_due()
     sent = requests.send_due_request(COVERAGE)
@@ -258,7 +341,7 @@ def test_the_first_request_goes_from_a_new_address_with_a_copy_to_the_owner() ->
 def test_a_sent_request_is_kept_in_the_outbox_with_its_bcc_header() -> None:
     services = Services({})
 
-    sent = FoiRequests(MemoryFoiStore(), services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+    sent = foi_requests(MemoryFoiStore(), services).send_due_request(COVERAGE)
 
     assert sent is not None
     [(uri, message_bytes)] = services.outbox.items()
@@ -274,7 +357,7 @@ def test_a_request_that_could_not_be_sent_is_not_kept() -> None:
     services = Services({}, sending_fails=True)
 
     with pytest.raises(ConnectionError):
-        FoiRequests(MemoryFoiStore(), services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+        foi_requests(MemoryFoiStore(), services).send_due_request(COVERAGE)
 
     assert services.outbox == {}
 
@@ -284,7 +367,7 @@ def test_a_request_still_counts_as_sent_when_keeping_it_fails(caplog: pytest.Log
     services = Services({}, saving_fails=True)
 
     with caplog.at_level(logging.ERROR):
-        sent = FoiRequests(store, services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+        sent = foi_requests(store, services).send_due_request(COVERAGE)
 
     assert sent is not None and sent.sent_at == NOW
     assert store.requests()[0].sent_at == NOW
@@ -296,7 +379,7 @@ def test_a_request_a_failed_run_left_unsent_is_sent_with_its_own_token() -> None
     store.save(FoiRequest(token="unsent", first_day=day(11, 17), last_day=day(12, 16), created_at=NOW))
     services = Services({})
 
-    sent = FoiRequests(store, services.mail_services(), clock=lambda: NOW).send_due_request(COVERAGE)
+    sent = foi_requests(store, services).send_due_request(COVERAGE)
 
     assert sent is not None and sent.token == "unsent"
     assert len(store.requests()) == 1
@@ -309,7 +392,7 @@ def test_open_problems_are_logged_with_their_own_kinds(caplog: pytest.LogCapture
         {"s3://example-mail-bucket/example/inbox/1": received("abc123@bkv.gy-mate.hu", ("x.xlsx", b"?"))}
     )
     late = NOW + datetime.timedelta(days=35)
-    requests = FoiRequests(store, services.mail_services(), clock=lambda: late)
+    requests = foi_requests(store, services, now=late)
     requests.ingest_inbox()
 
     with caplog.at_level(logging.ERROR):

@@ -14,6 +14,7 @@ import os
 import secrets
 import string
 import tempfile
+import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from email.headerregistry import Address
@@ -26,6 +27,7 @@ from sqlalchemy import Engine, select
 
 from depot_trips_gtfs import mail, storage
 from depot_trips_gtfs.bkv.sheet import read_runs
+from depot_trips_gtfs.bkv.workdays import working_day_after, working_day_before
 from depot_trips_gtfs.database import (
     FoiRequest,
     MailVerdict,
@@ -47,6 +49,20 @@ NO_REPLY_DAYS = 35
 TOKEN_LENGTH = 6
 TOKEN_ALPHABET = string.ascii_lowercase + string.digits
 LOCAL_TIMEZONE = ZoneInfo("Europe/Budapest")
+
+# When the next request may go: DUE_WORKING_DAYS before the sheets run out, and after a fast reply (within
+# FAST_REPLY_WITHIN of its request) not before the WAIT_WORKING_DAYS-th working day after it, else SLOW_REPLY_WAIT
+# after it.
+DUE_WORKING_DAYS = 10
+WAIT_WORKING_DAYS = 2
+FAST_REPLY_WITHIN = datetime.timedelta(days=15)
+SLOW_REPLY_WAIT = datetime.timedelta(hours=3)
+# Requests go out within these hours, at a random moment up to RANDOM_DELAY_SECONDS after they may.
+SENDING_OPENS = datetime.time(8, 0)
+SENDING_CLOSES = datetime.time(23, 30)
+RANDOM_DELAY_SECONDS = 3599
+# How often the FOI CronJob runs: a run sends a request whose moment comes before the next run does.
+RUN_INTERVAL = datetime.timedelta(hours=1)
 
 SUBJECT = "Kocsiszíni menetek rendje, {first} – {last}"
 BODY = """\
@@ -122,6 +138,52 @@ def next_period(
     last = min(first + datetime.timedelta(days=length - 1), coverage_end)
 
     return Period(first, last) if first <= last else None
+
+
+def may_go_from(answered: FoiRequest) -> datetime.datetime:
+    """The first moment the request after this answered one may go: DUE_WORKING_DAYS before its sheets run out, and
+    not too soon after its reply."""
+    assert answered.sent_at is not None and answered.replied_at is not None
+    due = _midnight(working_day_before(answered.last_day, DUE_WORKING_DAYS))
+
+    replied = answered.replied_at.astimezone(LOCAL_TIMEZONE)
+    if answered.replied_at - answered.sent_at <= FAST_REPLY_WITHIN:
+        wait_ends = _midnight(working_day_after(replied.date(), WAIT_WORKING_DAYS))
+    else:
+        wait_ends = replied + SLOW_REPLY_WAIT
+
+    return max(due, wait_ends)
+
+
+def human_moment(earliest: datetime.datetime, random_seconds: Callable[[int], int]) -> datetime.datetime:
+    """A moment to send at, as a person might: within the sending hours, up to RANDOM_DELAY_SECONDS after the earliest
+    moment, but never on a later day than the earliest moment's sending hours, since the FOI deadline counts from the
+    day a request is sent."""
+    earliest = earliest.astimezone(LOCAL_TIMEZONE)
+    opens = _at(earliest.date(), SENDING_OPENS)
+
+    if earliest < opens:
+        start = opens
+    elif earliest > _at(earliest.date(), SENDING_CLOSES):
+        start = _at(earliest.date() + datetime.timedelta(days=1), SENDING_OPENS)
+    else:
+        start = earliest
+
+    seconds_left_today = int((_at(start.date(), SENDING_CLOSES) - start).total_seconds())
+
+    return start + datetime.timedelta(seconds=random_seconds(min(RANDOM_DELAY_SECONDS, seconds_left_today)))
+
+
+def _local(moment: datetime.datetime) -> str:
+    return f"{moment.astimezone(LOCAL_TIMEZONE):%Y-%m-%d %H:%M:%S %Z}"
+
+
+def _midnight(day: datetime.date) -> datetime.datetime:
+    return _at(day, datetime.time())
+
+
+def _at(day: datetime.date, moment: datetime.time) -> datetime.datetime:
+    return datetime.datetime.combine(day, moment, tzinfo=LOCAL_TIMEZONE)
 
 
 def from_suffix(day: datetime.date) -> str:
@@ -252,10 +314,17 @@ class FoiRequests:
         store: FoiStore,
         services: MailServices,
         clock: Callable[[], datetime.datetime] = utc_now,
+        wait: Callable[[float], None] = time.sleep,
+        random_seconds: Callable[[int], int] = lambda most: secrets.randbelow(most + 1),
+        horizon: datetime.timedelta = RUN_INTERVAL,
     ) -> None:
+        """`horizon` is how far ahead a run looks for a moment to send at and waits for it: until the next run."""
         self.store = store
         self.services = services
         self.clock = clock
+        self.wait = wait
+        self.random_seconds = random_seconds
+        self.horizon = horizon
 
     def ingest_inbox(self) -> None:
         """Record each mail SES stored since the last run, and take a valid export as its request's reply."""
@@ -327,23 +396,49 @@ class FoiRequests:
         return max(sent, key=lambda request: request.last_day).replied_at is not None
 
     def send_due_request(self, coverage: tuple[datetime.date, datetime.date]) -> FoiRequest | None:
-        """Send the next request, or re-send one a failed run left unsent, for the days due now."""
+        """Send the next request, or one a failed run left unsent, for the days due now, at its own moment.
+
+        The run that first finds that the request may go gives it a human-looking moment, `send_after`; the run
+        before that moment waits for it, then sends."""
         requests = self.store.requests()
         sent = [request for request in requests if request.sent_at is not None]
         unsent = next((request for request in requests if request.sent_at is None), None)
-        today = self.clock().astimezone(LOCAL_TIMEZONE).date()
+        now = self.clock()
 
-        period = next_period(sent, today, coverage)
+        period = next_period(sent, now.astimezone(LOCAL_TIMEZONE).date(), coverage)
         if period is None:
             logger.info("No request due: %s", _waiting_reason(sent, coverage))
 
             return None
 
-        request = unsent or FoiRequest(token=new_token(self._used_tokens(requests)), created_at=self.clock())
+        previous = max(sent, key=lambda request: request.last_day) if sent else None
+        if unsent is None:
+            may_go = may_go_from(previous) if previous else now
+            if now < may_go:
+                logger.info("No request due until %s", _local(may_go))
+
+                return None
+
+            unsent = FoiRequest(
+                token=new_token(self._used_tokens(requests)),
+                created_at=now,
+                send_after=human_moment(now, self.random_seconds),
+            )
+
+        request = unsent
         request.first_day, request.last_day = period.first, period.last
         self.store.save(request)
 
-        previous = max(sent, key=lambda request: request.last_day) if sent else None
+        send_after = request.send_after or now
+        if send_after >= now + self.horizon:
+            logger.info("The request for the runs %s – %s goes at %s", period.first, period.last, _local(send_after))
+
+            return None
+
+        if send_after > now:
+            logger.info("Waiting until %s to send the request", _local(send_after))
+            self.wait((send_after - now).total_seconds())
+
         message = request_message(request, previous)
         # Taken before sending: sending removes the Bcc header.
         message_bytes = message.as_bytes()
@@ -534,13 +629,17 @@ def run_foi(gtfs: Path | None, dry_run: bool) -> None:
     if dry_run:
         database = DatabaseFoiStore(engine) if engine is not None else None
         store = MemoryFoiStore(database.requests(), database.mail()) if database else MemoryFoiStore()
-        services = dry_run_services()
+        # A dry run shows the request it would send at once, whenever its moment is, instead of waiting for it.
+        requests = FoiRequests(
+            store,
+            dry_run_services(),
+            wait=lambda seconds: print(f"Would wait {seconds:.0f} s"),
+            horizon=datetime.timedelta(days=366),
+        )
     else:
         assert engine is not None
-        store = DatabaseFoiStore(engine)
-        services = aws_services()
+        requests = FoiRequests(DatabaseFoiStore(engine), aws_services())
 
-    requests = FoiRequests(store, services)
     requests.ingest_inbox()
     requests.forward_pending()
     requests.report_open_problems()
