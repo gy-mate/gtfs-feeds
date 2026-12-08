@@ -1,29 +1,48 @@
-"""Builds gtfs_hu_bkv_depot-trips.zip and the index the realtime feed reads, from BKK's feed and BKV's sheet."""
+"""Builds gtfs_hu_bkv_depot-trips.zip from BKK's feed and BKV's day sheets, keeping the feed in PostgreSQL.
+
+Every run:
+1. fetches BKK's static feed;
+2. processes it with the sheets of the days not built yet, or built from another sheet or BKK feed: days already
+   past are never built again, so they stay after BKK's feed drops them;
+3. loads those days into the database, and drops the days before the rolling window;
+4. writes the zip from the database's views, and uploads it when it changed.
+The realtime server reads the same database.
+"""
 
 import datetime
-import json
+import hashlib
 import logging
 import os
+import re
 import tempfile
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows
+from depot_trips_gtfs.bkv.feed_store import BkkRows, FeedStore, ProcessedDay, SheetSource, content_sha256
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE
-from depot_trips_gtfs.bkv.schedule import ChainOnService, RunTrip, chains_on_services
+from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services
 from depot_trips_gtfs.bkv.sheet import read_sheet
-from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, format_clock, write_feed
+from depot_trips_gtfs.database import BuiltDay, engine_from_environment, upgrade
+from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, write_feed
+from depot_trips_gtfs.notify import utc_now
 from depot_trips_gtfs.paths import PathFinder, TramNetwork, load_overrides
 from depot_trips_gtfs.shapes import Shape, ShapeBuilder
-from depot_trips_gtfs.storage import download_http, local_copy
+from depot_trips_gtfs.storage import download_http, list_objects, local_copy
 from depot_trips_gtfs.storage import upload as upload_file
 
 logger = logging.getLogger(__name__)
 
 FEED_NAME = "gtfs_hu_bkv_depot-trips.zip"
-INDEX_NAME = "depot-trips.json"
+
+LOCAL_TIMEZONE = ZoneInfo("Europe/Budapest")
+# The zip keeps the days from this many before today.
+ROLLING_PAST_DAYS = 30
+SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244
 SHAPE_ID_PREFIX = "BKV_DEPOT_"
@@ -38,232 +57,224 @@ FEED_INFO = {
 @dataclass(frozen=True)
 class BuildResult:
     feed_path: Path
-    index_path: Path
-    published_trips: int
-    internal_trips: int
+    built_days: list[datetime.date]
+    window: tuple[datetime.date, datetime.date]
+    uploaded: bool
 
 
-def build(gtfs_path: Path, sheet_path: Path, out_dir: Path) -> BuildResult:
-    sheet = read_sheet(sheet_path)
-    archive = GtfsArchive(gtfs_path)
+def build_and_upload(gtfs: str | None, sheets: str | None, out_dir: Path | None, upload: bool) -> BuildResult:
+    engine = engine_from_environment()
+    if engine is None:
+        raise SystemExit("The build keeps the feed in PostgreSQL: set POSTGRES_HOST and its siblings")
+
+    upgrade(engine)
+    store = FeedStore(engine)
+    now = utc_now()
+    today = now.astimezone(LOCAL_TIMEZONE).date()
+    window_start = today - datetime.timedelta(days=ROLLING_PAST_DAYS)
+
+    with tempfile.TemporaryDirectory() as downloads:
+        downloads_dir = Path(downloads)
+
+        # 1. Fetch.
+        gtfs_path = (
+            Path(gtfs) if gtfs else download_http(os.environ["BKK_GTFS_URL"], downloads_dir / "budapest_gtfs.zip")
+        )
+        archive = GtfsArchive(gtfs_path)
+        bkk_feed_version = _feed_version(archive)
+
+        # 2. Process.
+        sources = list_sheets(sheets or exports_prefix_uri())
+        todo = days_to_process(sources, store.built_days(), today, archive.coverage(), bkk_feed_version, window_start)
+        processed = process(archive, todo, downloads_dir)
+
+        # 3. Load.
+        store.load(
+            processed.days,
+            processed.feed,
+            processed.stops,
+            processed.shapes,
+            processed.bkk_rows,
+            bkk_feed_version,
+            window_start,
+            now,
+        )
+        window = store.window()
+        if window is None:
+            raise RuntimeError(f"No sheet for any day from {window_start} to the end of BKK's feed")
+
+        # 4. Export.
+        files = store.files(FEED_INFO)
+        feed_path = (out_dir or downloads_dir / "out") / FEED_NAME
+        feed_path.parent.mkdir(parents=True, exist_ok=True)
+        write_feed(feed_path, files)
+        uploaded = upload and _upload_if_changed(store, files, feed_path, now)
+
+        logger.info(
+            "Built %d days; the feed holds %s – %s, %d trips%s",
+            len(processed.days),
+            *window,
+            len(files["trips.txt"][1]),
+            ", uploaded" if uploaded else "",
+        )
+
+        return BuildResult(feed_path, [day.sheet.day for day in processed.days], window, uploaded)
+
+
+def exports_prefix_uri() -> str:
+    """Where the FOI replies' sheets are archived: FOI_EXPORT_KEY up to its {day}."""
+    return f"s3://{os.environ['PUBLIC_BUCKET']}/{os.environ['FOI_EXPORT_KEY'].split('{day}')[0]}"
+
+
+def list_sheets(location: str) -> list[SheetSource]:
+    """The sheets under an s3:// prefix, named by FOI_EXPORT_KEY, or in a local folder, each with its day."""
+    if location.startswith("s3://"):
+        before, after = os.environ["FOI_EXPORT_KEY"].split("{day}")
+        pattern = re.compile(re.escape(before) + r"(\d{4}-\d{2}-\d{2})" + re.escape(after) + "$")
+        sources = []
+        for uri, etag in list_objects(location):
+            match = pattern.search(uri)
+            if match:
+                sources.append(SheetSource(datetime.date.fromisoformat(match.group(1)), uri, etag))
+
+        return sources
+
+    sources_by_day = {}
+    for path in sorted(Path(location).glob(f"*{SHEET_SUFFIX}")):
+        source = SheetSource(read_sheet(path).reference_date, str(path), hashlib.sha256(path.read_bytes()).hexdigest())
+        sources_by_day[source.day] = source
+
+    return list(sources_by_day.values())
+
+
+def days_to_process(
+    sources: list[SheetSource],
+    built: dict[datetime.date, BuiltDay],
+    today: datetime.date,
+    coverage: tuple[datetime.date, datetime.date],
+    bkk_feed_version: str,
+    window_start: datetime.date,
+) -> list[SheetSource]:
+    """Today and later: the days not built yet, or built from another sheet or BKK feed. Earlier days: only those
+    never built that BKK's feed still covers; the rest stay as they were built."""
+    coverage_start, coverage_end = coverage
+    todo = []
+    for source in sources:
+        if not window_start <= source.day <= coverage_end:
+            continue
+
+        known = built.get(source.day)
+        if source.day >= today:
+            changed = known is None or (known.sheet_version, known.bkk_feed_version) != (
+                source.version,
+                bkk_feed_version,
+            )
+            if changed:
+                todo.append(source)
+        elif known is None and source.day >= coverage_start:
+            todo.append(source)
+
+    return sorted(todo, key=lambda source: source.day)
+
+
+@dataclass
+class Processed:
+    days: list[ProcessedDay]
+    feed: TramFeed | None
+    stops: dict[str, Stop]
+    shapes: dict[tuple[str, ...], Shape]
+    bkk_rows: BkkRows
+
+
+def process(archive: GtfsArchive, todo: list[SheetSource], downloads_dir: Path) -> Processed:
+    """Each day's chains on the BKK services running that day, and the shapes of their published trips."""
+    if not todo:
+        return Processed([], None, {}, {}, BkkRows([], [], []))
+
     feed = archive.load_tram_feed()
     with httpx.Client(timeout=30) as client:
         depot_stops = resolve_depot_stops(set(feed.stops), client)
 
     network = TramNetwork(feed, depot_stops.stop_ids_by_code, depot_stops.new_stops, depot_stops.track_joins_by_stop_id)
     finder = PathFinder(network, load_overrides(PATHS_FILE))
-    instances = chains_on_services(sheet, feed, network, finder, depot_stops.publishing_rules)
+    services_by_day = defaultdict(set)
+    for service_id, dates in feed.service_dates.items():
+        for date in dates:
+            services_by_day[date].add(service_id)
 
-    published = [(instance, trip) for instance in instances for trip in instance.trips if trip.published]
-    sequences = [_published_stop_ids(trip) for _, trip in published]
+    days = []
+    for source in todo:
+        sheet = read_sheet(local_copy(source.uri, downloads_dir / f"sheet-{source.day}{SHEET_SUFFIX}"))
+        if sheet.reference_date != source.day:
+            logger.warning(
+                "%s is the sheet of %s, not of %s; leaving it out", source.uri, sheet.reference_date, source.day
+            )
+            continue
+
+        chains = chains_on_services(
+            sheet, feed, network, finder, depot_stops.publishing_rules, services_by_day[source.day]
+        )
+        days.append(ProcessedDay(source, chains))
+        logger.info("Processed %s: %d chains", source.day, len(chains))
+
+    sequences = sorted(
+        {
+            trip.stop_ids[trip.published_part]
+            for day in days
+            for chain in day.chains
+            for trip in chain.trips
+            if trip.published
+        }
+    )
     shapes = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION).build(sequences, SHAPE_ID_PREFIX)
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    feed_path = out_dir / FEED_NAME
-    used_service_ids = {instance.service_id for instance, _ in published}
-    files = _feed_files(
-        archive, feed, network.stops, published, shapes, used_service_ids, stop_rows(depot_stops), sheet.reference_date
-    )
-    write_feed(feed_path, files)
-
-    index_path = out_dir / INDEX_NAME
-    index_path.write_text(json.dumps(_index(instances, feed, network.stops), ensure_ascii=False), encoding="utf-8")
-
-    internal = sum(1 for instance in instances for trip in instance.trips if not trip.published)
-    logger.info(
-        "Wrote %s: %d published trips; %d internal trips in %s", feed_path, len(published), internal, index_path
-    )
-
-    return BuildResult(feed_path, index_path, len(published), internal)
+    return Processed(days, feed, network.stops, shapes, _bkk_rows(archive, days, stop_rows(depot_stops)))
 
 
-def build_and_upload(gtfs: str | None, sheet: str | None, out_dir: Path | None, upload: bool) -> BuildResult:
-    """Fetch BKK's feed and the sheet where no local file is given, build, and upload when asked."""
-    with tempfile.TemporaryDirectory() as downloads:
-        downloads_dir = Path(downloads)
-        gtfs_path = (
-            Path(gtfs) if gtfs else download_http(os.environ["BKK_GTFS_URL"], downloads_dir / "budapest_gtfs.zip")
-        )
-        sheet_uri = f"s3://{os.environ['PUBLIC_BUCKET']}/{os.environ['BKV_SHEET_KEY']}"
-        sheet_path = local_copy(sheet or sheet_uri, downloads_dir / "sheet.xlsx")
-        result = build(gtfs_path, sheet_path, out_dir or downloads_dir / "out")
+def _bkk_rows(archive: GtfsArchive, days: list[ProcessedDay], depot_stop_rows: list[dict[str, str]]) -> BkkRows:
+    """BKK's rows the processed days use: their routes and those routes' agency, their stops and the stations above
+    them, and BKV's depot gates."""
+    chains: list[ChainOnService] = [chain for day in days for chain in day.chains]
+    route_ids = {trip.row.route_id for chain in chains for trip in chain.trips}
+    stop_ids = {stop_id for chain in chains for trip in chain.trips for stop_id in trip.stop_ids}
 
-        if upload:
-            public_bucket = os.environ["PUBLIC_BUCKET"]
-            upload_file(result.feed_path, f"s3://{public_bucket}/{os.environ['FEED_KEY']}", "application/zip")
-            upload_file(result.index_path, f"s3://{public_bucket}/{os.environ['INDEX_KEY']}", "application/json")
+    routes = [row for row in archive.rows("routes.txt") if row["route_id"] in route_ids]
+    agency_ids = {row.get("agency_id", "") for row in routes}
+    agency = [row for row in archive.rows("agency.txt") if row["agency_id"] in agency_ids]
 
-        return result
-
-
-def _published_stop_ids(trip: RunTrip) -> tuple[str, ...]:
-    return trip.stop_ids[trip.published_part]
-
-
-def _feed_files(
-    archive: GtfsArchive,
-    feed: TramFeed,
-    stops: dict[str, Stop],
-    published: list[tuple[ChainOnService, RunTrip]],
-    shapes: dict[tuple[str, ...], Shape],
-    service_ids: set[str],
-    new_depot_stop_rows: list[dict[str, str]],
-    reference_date: datetime.date,
-) -> dict:
-    trip_rows, stop_time_rows = [], []
-    for instance, trip in published:
-        stop_ids = _published_stop_ids(trip)
-        times = trip.times[trip.published_part]
-        shape = shapes[stop_ids]
-        linked = feed.trips.get(instance.link.trip_id) if instance.link else None
-        hours, minutes = divmod(trip.row.start_seconds // 60, 60)
-
-        trip_rows.append(
-            {
-                "route_id": trip.row.route_id,
-                "trip_id": trip.trip_id,
-                "service_id": instance.service_id,
-                "trip_headsign": stops[stop_ids[-1]].name,
-                "block_id": f"{instance.service_id[:6]}_{trip.row.route_id}_{trip.row.vehicle_number}_{trip.row.activity}{hours:02}{minutes:02}",
-                "shape_id": shape.shape_id,
-                "wheelchair_accessible": linked.wheelchair_accessible if linked else "",
-                "bikes_allowed": linked.bikes_allowed if linked else "",
-            }
-        )
-        for sequence, (stop_id, seconds, distance) in enumerate(
-            zip(stop_ids, times, shape.stop_distances, strict=True), start=1
-        ):
-            stop_time_rows.append(
-                {
-                    "trip_id": trip.trip_id,
-                    "stop_id": stop_id,
-                    "arrival_time": format_clock(seconds),
-                    "departure_time": format_clock(seconds),
-                    "stop_sequence": str(sequence),
-                    "shape_dist_traveled": f"{distance:.1f}",
-                }
-            )
-
-    used_stop_ids = {row["stop_id"] for row in stop_time_rows}
-    stop_rows_out = _stops_with_parents(archive, used_stop_ids) + [
-        row for row in new_depot_stop_rows if row["stop_id"] in used_stop_ids
-    ]
-    route_rows = [
-        row for row in archive.rows("routes.txt") if row["route_id"] in {row["route_id"] for row in trip_rows}
-    ]
-    agency_rows = [
-        row
-        for row in archive.rows("agency.txt")
-        if row["agency_id"] in {row.get("agency_id", "") for row in route_rows}
-    ]
-    shape_rows = [
-        {
-            "shape_id": shape.shape_id,
-            "shape_pt_sequence": str(sequence),
-            "shape_pt_lat": f"{point.lat:.6f}",
-            "shape_pt_lon": f"{point.lon:.6f}",
-            "shape_dist_traveled": f"{point.distance:.1f}",
-        }
-        for shape in sorted(
-            {shape.shape_id: shape for shape in shapes.values()}.values(), key=lambda shape: shape.shape_id
-        )
-        for sequence, point in enumerate(shape.points, start=1)
-    ]
-
-    files = {
-        "agency.txt": (archive.header("agency.txt"), agency_rows),
-        "routes.txt": (archive.header("routes.txt"), route_rows),
-        "stops.txt": (archive.header("stops.txt"), stop_rows_out),
-        "trips.txt": (archive.header("trips.txt"), trip_rows),
-        "stop_times.txt": (archive.header("stop_times.txt"), stop_time_rows),
-        "shapes.txt": (archive.header("shapes.txt"), shape_rows),
-    }
-    files |= _calendar_files(archive, service_ids)
-    files["feed_info.txt"] = _feed_info(archive, feed, service_ids, reference_date)
-
-    return files
-
-
-def _stops_with_parents(archive: GtfsArchive, stop_ids: set[str]) -> list[dict[str, str]]:
-    stops = {row["stop_id"]: row for row in archive.rows("stops.txt")}
+    stops_by_id = {row["stop_id"]: row for row in archive.rows("stops.txt")}
+    stops_by_id |= {row["stop_id"]: row for row in depot_stop_rows}
     wanted = set()
-    pending = [stop_id for stop_id in stop_ids if stop_id in stops]
+    pending = [stop_id for stop_id in stop_ids if stop_id in stops_by_id]
     while pending:
         stop_id = pending.pop()
         if stop_id in wanted:
             continue
 
         wanted.add(stop_id)
-        parent = stops[stop_id].get("parent_station", "")
-        if parent and parent in stops:
+        parent = stops_by_id[stop_id].get("parent_station", "")
+        if parent and parent in stops_by_id:
             pending.append(parent)
 
-    return [stops[stop_id] for stop_id in sorted(wanted)]
+    return BkkRows(agency, routes, [stops_by_id[stop_id] for stop_id in sorted(wanted)])
 
 
-def _calendar_files(archive: GtfsArchive, service_ids: set[str]) -> dict:
-    files = {}
-    for name in ("calendar.txt", "calendar_dates.txt"):
-        if name in archive.names():
-            files[name] = (
-                archive.header(name),
-                [row for row in archive.rows(name) if row["service_id"] in service_ids],
-            )
+def _feed_version(archive: GtfsArchive) -> str:
+    if "feed_info.txt" not in archive.names():
+        return ""
 
-    return files
+    return next(iter(archive.rows("feed_info.txt")), {}).get("feed_version", "")
 
 
-def _feed_info(archive: GtfsArchive, feed: TramFeed, service_ids: set[str], reference_date: datetime.date) -> tuple:
-    dates = sorted(date for service_id in service_ids for date in feed.service_dates.get(service_id, ()))
-    bkk_version = (
-        next(iter(archive.rows("feed_info.txt")), {}).get("feed_version", "")
-        if "feed_info.txt" in archive.names()
-        else ""
-    )
-    row = FEED_INFO | {
-        "feed_start_date": dates[0].strftime("%Y%m%d") if dates else "",
-        "feed_end_date": dates[-1].strftime("%Y%m%d") if dates else "",
-        "feed_version": f"{bkk_version}+sheet{reference_date:%Y%m%d}",
-    }
-    header = [*FEED_INFO, "feed_start_date", "feed_end_date", "feed_version"]
+def _upload_if_changed(store: FeedStore, files: dict, feed_path: Path, now: datetime.datetime) -> bool:
+    sha256 = content_sha256(files)
+    if sha256 == store.last_export_sha256():
+        logger.info("The feed hasn't changed; not uploading it")
 
-    return header, [row]
+        return False
 
+    upload_file(feed_path, f"s3://{os.environ['PUBLIC_BUCKET']}/{os.environ['FEED_KEY']}", "application/zip")
+    feed_info_rows = files["feed_info.txt"][1]
+    store.record_export(feed_info_rows[0]["feed_version"] if feed_info_rows else "", sha256, now)
 
-def _index(instances: list[ChainOnService], feed: TramFeed, stops: dict[str, Stop]) -> dict:
-    """What the realtime feed needs: each vehicle chain on each service, its linked regular trip, and its trips."""
-    return {
-        "generated": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
-        "chains": [
-            {
-                "service_id": instance.service_id,
-                "dates": sorted(date.isoformat() for date in feed.service_dates.get(instance.service_id, ())),
-                "activity": instance.chain.activity,
-                "route_id": instance.chain.route_id,
-                "vehicle_number": instance.chain.vehicle_number,
-                "link": (
-                    {
-                        "trip_id": instance.link.trip_id,
-                        "stop_id": instance.link.stop_id,
-                        "scheduled_seconds": instance.link.scheduled_seconds,
-                        "same_vehicle_number": instance.link.same_vehicle_number,
-                    }
-                    if instance.link
-                    else None
-                ),
-                "trips": [
-                    {
-                        "trip_id": trip.trip_id,
-                        "published_from": trip.published_from,
-                        "published_to": trip.published_to,
-                        "stops": [
-                            [stop_id, stops[stop_id].lat, stops[stop_id].lon, seconds]
-                            for stop_id, seconds in zip(trip.stop_ids, trip.times, strict=True)
-                        ],
-                    }
-                    for trip in instance.trips
-                ],
-            }
-            for instance in instances
-        ],
-    }
+    return True

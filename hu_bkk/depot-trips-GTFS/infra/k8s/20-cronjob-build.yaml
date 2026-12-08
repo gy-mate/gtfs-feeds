@@ -1,5 +1,6 @@
-# Every hour at :51: BKK's current feed and BKV's sheet in, gtfs_hu_bkv_depot-trips.zip and the realtime index out,
-# both to S3. A run reads BKK's 470 MB stop_times.txt streaming and peaks around 500 MB.
+# Every hour at :51: BKK's current feed and BKV's day sheets in, the depot feed into PostgreSQL, and
+# gtfs_hu_bkv_depot-trips.zip out to S3 when it changed. A run that builds days reads BKK's 470 MB stop_times.txt
+# streaming and peaks around 500 MB.
 apiVersion: batch/v1
 kind: CronJob
 metadata:

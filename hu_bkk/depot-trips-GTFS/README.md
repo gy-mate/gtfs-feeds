@@ -5,7 +5,7 @@ built on those feeds.
 
 ## BKV: Budapest's trams
 
-BKV's "Kocsiszíni menetek" sheet lists each tram's pull-outs (GF) and pull-ins (FG) of one reference day; runs marked
+BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins (FG), one sheet per day; runs marked
 `Utas = I` carry passengers. BKK's feeds don't include them. This app publishes them as feeds of their own:
 
 | Feed | Where | Refreshed |
@@ -15,8 +15,13 @@ BKV's "Kocsiszíni menetek" sheet lists each tram's pull-outs (GF) and pull-ins 
 
 ### How the schedule is made
 
-- **Which days.** The sheet is one day's timetable. Its runs go on every BKK service whose `service_id` carries the
-  sheet's variant, `MR típ` + `Nap-típ` (e.g. `K1HP`), on the vehicle's own line.
+- **Which days.** Each day has its own sheet (see below). Its runs go on the BKK services of that day whose
+  `service_id` carries the run's variant, `MR típ` + `Nap-típ` (e.g. `K1HP`), on the vehicle's own line. Days whose
+  trips come out the same on a BKK service share one service in the feed, named `<BKK service_id>_<first day>`.
+- **Every hour** the build fetches BKK's feed, processes the sheets of the days that are new, or whose sheet or BKK
+  feed changed, and loads them into the app's PostgreSQL (its `gtfs` schema). It then writes the zip from the
+  database's views, and uploads it when it changed. Days already past are never built again, so the zip keeps the
+  last 30 days even after BKK's feed drops them; older days are deleted.
 - **Which stops.** Each run's path goes over the tracks BKK's own tram trips use, with depot tracks, turns onto
   another line's tracks, and turning loops where vehicles change trips. Paths the network can't settle are fixed in
   [`paths.yaml`](src/depot_trips_gtfs/bkv/paths.yaml); `depot-trips-gtfs BKV review-paths` lists the ones still open,
@@ -24,9 +29,9 @@ BKV's "Kocsiszíni menetek" sheet lists each tram's pull-outs (GF) and pull-ins 
   between their trips and the depots' grounds in OSM, noting the Alerts that close or divert a stretch.
   Depots without a gate stop in BKK's feed get one from OSM (`ref:bkk`).
 - **Which part is published.** Trips end at the last stop where passengers may get off and start at the first where
-  they may get on: depot gates are left out. Runs without passengers aren't published; they are kept, with the rest
-  of each vehicle's runs, in the index the realtime feed reads.
-- **What else.** Agency, routes, stops and calendars are copied from BKK's feed, as far as the trips use them, so
+  they may get on: depot gates are left out. Runs without passengers aren't published; they are kept in the
+  database, with the rest of each vehicle's runs, for the realtime feed.
+- **What else.** Agency, routes and stops are copied from BKK's feed, as far as the trips use them, so
   apps that load both feeds show the depot trips under the familiar lines. Shapes come from BKK's shapes, and from
   OSM's tram tracks (via [QLever](https://qlever.dev)) where no regular trip runs a stretch.
 
@@ -34,7 +39,8 @@ BKV's "Kocsiszíni menetek" sheet lists each tram's pull-outs (GF) and pull-ins 
 
 A pull-in takes the delay of the vehicle's last regular trip until the vehicle finishes it, then follows the
 vehicle's position along its depot runs. A pull-out follows the position of the vehicle BKK assigns to the regular
-trip the run leads into. Layovers absorb delays between runs.
+trip the run leads into. Layovers absorb delays between runs. The server reads yesterday's to tomorrow's runs from
+the database's `gtfs.realtime_trip_stops` view, so its trip IDs are always the zip's.
 
 ### How the sheets are requested
 
@@ -82,8 +88,8 @@ that is mailed again. The episodes are kept in the app's PostgreSQL, or in memor
 
 ```bash
 uv sync
-uv run depot-trips-gtfs BKV build --gtfs budapest_gtfs.zip --sheet sheet.xlsx --out-dir out
-BKK_API_KEY=… uv run depot-trips-gtfs BKV realtime --index out/depot-trips.json
+uv run depot-trips-gtfs BKV build --gtfs budapest_gtfs.zip --sheets sheets/ --out-dir out  # into POSTGRES_HOST's database
+BKK_API_KEY=… uv run depot-trips-gtfs BKV realtime --once TripUpdates.pb  # from POSTGRES_HOST's database
 uv run depot-trips-gtfs BKV review-paths --gtfs budapest_gtfs.zip --sheet sheet.xlsx --out paths-report.json
 uv run depot-trips-gtfs BKV verify-paths --gtfs budapest_gtfs.zip --sheet sheet.xlsx \
   --observed-gtfs gtfs_valid_while_recording.zip --snapshots snapshots/ --out observed-report.json
@@ -112,8 +118,8 @@ Follow these steps in order, running the commands from this folder. Whenever a s
    ```
    `.env` isn't committed. Fill in step 1's group, this deployment's settings, with your own values in place of the
    examples:
-   - `PUBLIC_BUCKET`: the existing bucket served under gy-mate.hu/gtfs/, with the sheet (`BKV_SHEET_KEY`);
-     the feed (`FEED_KEY`), the index (`INDEX_KEY`) and the FOI exports (`FOI_EXPORT_KEY`) go there too;
+   - `PUBLIC_BUCKET`: the existing bucket served under gy-mate.hu/gtfs/, where the feed (`FEED_KEY`) and the FOI
+     replies' day sheets (`FOI_EXPORT_KEY`) go;
    - `PRIVATE_BUCKET` and `MAIL_BUCKET`: names for the two private buckets tofu creates in step 8 (bucket names are
      global, so they must be free), with `BACKUP_PREFIX`, `MAIL_DRY_RUN_PREFIX`, `FOI_INBOX_PREFIX` and
      `FOI_OUTBOX_PREFIX` within them;
@@ -140,7 +146,7 @@ Follow these steps in order, running the commands from this folder. Whenever a s
      credentials* list the access key ID that the repository secret `AWS_ACCESS_KEY_ID` holds.
    - Otherwise create it there (e.g. `depot-trips-gtfs`), and an access key for an *application running outside AWS*.
 
-   It needs read and write access to `PUBLIC_BUCKET` (the sheet, the feed, the index and the FOI exports). Tofu adds
+   It needs read and write access to `PUBLIC_BUCKET` (the feed and the FOI replies' day sheets). Tofu adds
    its rights on the private and mail buckets and SES in step 8. `.env`'s `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true`
    keeps local runs on AWS even when the CLI's default profile sets another provider's `endpoint_url`.
 6. **Tofu's AWS profile → `AWS_PROFILE`**: a profile with only the rights in
@@ -306,8 +312,15 @@ PostgreSQL is reachable on port 5432 of the ingress load balancer, by `TF_VAR_ho
 psql "postgresql://$POSTGRES_USER@$TF_VAR_hostname:5432/$POSTGRES_DB"
 ```
 
+It holds three schemas:
+- `gtfs`: the depot feed, one service day at a time, and the views the zip and the realtime feed are made from;
+- `mail`: the FOI requests and the mail they received;
+- `public`: the error episodes.
+
 The `depot-trips-gtfs-db-backup` CronJob dumps it every night at 02:53 under `s3://$PRIVATE_BUCKET/$BACKUP_PREFIX`.
-To restore a dump:
+Each dump is the whole database as it is then. The database keeps only the feed's rolling window, so the dumps stay
+about the same size. They do matter, because past days can't be built again once BKK's feed drops them. To restore a
+dump:
 
 ```bash
 aws s3 cp "s3://$PRIVATE_BUCKET/${BACKUP_PREFIX}depot-trips-gtfs-<timestamp>.dump" .

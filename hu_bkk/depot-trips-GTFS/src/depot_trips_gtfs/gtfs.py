@@ -7,7 +7,7 @@ import math
 import zipfile
 from array import array
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -207,7 +207,7 @@ class GtfsArchive:
         return trip_stops
 
 
-def write_feed(target: Path, files: dict[str, tuple[list[str], Iterable[dict[str, str]]]]) -> None:
+def write_feed(target: Path, files: Mapping[str, tuple[list[str], Iterable[dict[str, str]]]]) -> None:
     """Write a GTFS zip of `files`: name → (header, rows); a row's missing columns are left empty."""
     temporary = target.with_name(target.name + ".partial")
 

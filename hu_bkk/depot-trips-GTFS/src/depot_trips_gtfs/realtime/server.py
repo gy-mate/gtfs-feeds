@@ -2,15 +2,14 @@
 
 import asyncio
 import contextlib
-import json
+import datetime
 import logging
 import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from pathlib import Path
-from urllib.parse import urlparse
+from typing import Protocol
+from zoneinfo import ZoneInfo
 
-import boto3
 import httpx
 import uvicorn
 from google.protobuf import text_format
@@ -19,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
-from depot_trips_gtfs.realtime.predict import Predictor, parse_index, read_operator_feeds
+from depot_trips_gtfs.realtime.predict import IndexChain, Predictor, read_operator_feeds
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +26,21 @@ STALE_AFTER_SECONDS = 60
 CACHE_CONTROL = "public, max-age=5"
 
 
+class ChainSource(Protocol):
+    def version(self) -> str:
+        """Changes whenever the chains do."""
+        ...
+
+    def chains(self, first: datetime.date, last: datetime.date) -> list[IndexChain]:
+        """The chains of the service days from first to last."""
+        ...
+
+
 @dataclass(frozen=True)
 class RealtimeConfig:
     trip_updates_url: str
     vehicle_positions_url: str
-    index_location: str
+    chain_source: ChainSource
     feed_paths: tuple[str, ...]
     timezone: str
     refresh_seconds: int = 10
@@ -42,7 +51,8 @@ class FeedState:
     def __init__(self, config: RealtimeConfig) -> None:
         self.config = config
         self.predictor: Predictor | None = None
-        self.index_version: str | None = None
+        # The chains' version and the service day they were loaded around.
+        self.index_version: tuple[str, datetime.date] | None = None
         self.index_checked = 0.0
         self.feed = b""
         self.feed_text = ""
@@ -77,34 +87,28 @@ class FeedState:
         self.updated = time.monotonic()
 
     def _reload_index_if_changed(self) -> None:
+        """Load yesterday's to tomorrow's chains when they changed or the day did; while the source can't be read,
+        keep predicting with the chains already loaded."""
         self.index_checked = time.monotonic()
-        version, index = _read_index(self.config.index_location, self.index_version)
-        if index is None:
+        today = datetime.datetime.now(ZoneInfo(self.config.timezone)).date()
+        try:
+            version = (self.config.chain_source.version(), today)
+            if version == self.index_version:
+                return
+
+            one_day = datetime.timedelta(days=1)
+            chains = self.config.chain_source.chains(today - one_day, today + one_day)
+        except Exception:
+            if self.predictor is None:
+                raise
+
+            logger.exception("Reading the depot trips' chains failed; predicting with the ones loaded before")
+
             return
 
-        self.predictor = Predictor(parse_index(index), self.config.timezone)
+        self.predictor = Predictor(chains, self.config.timezone)
         self.index_version = version
-        logger.info("Loaded the depot trips index %s (%d chains)", version, len(self.predictor.chains))
-
-
-def _read_index(location: str, known_version: str | None) -> tuple[str | None, dict | None]:
-    """The index and its version (S3 ETag or file mtime), or no index when the known version is still current."""
-    if location.startswith("s3://"):
-        parsed = urlparse(location)
-        s3 = boto3.client("s3")
-        bucket, key = parsed.netloc, parsed.path.lstrip("/")
-        version = s3.head_object(Bucket=bucket, Key=key)["ETag"]
-        if version == known_version:
-            return version, None
-
-        return version, json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
-
-    path = Path(location)
-    version = str(path.stat().st_mtime_ns)
-    if version == known_version:
-        return version, None
-
-    return version, json.loads(path.read_text(encoding="utf-8"))
+        logger.info("Loaded the depot trips' chains %s (%d chains)", version[0], len(chains))
 
 
 def create_app(config: RealtimeConfig) -> Starlette:

@@ -65,10 +65,16 @@ def chains_on_services(
     network: TramNetwork,
     finder: PathFinder,
     rules: PublishingRules,
+    running: set[str] | None = None,
 ) -> list[ChainOnService]:
+    """The sheet's chains on the BKK services that run its variants; only those in `running`, when given (e.g. the
+    services of the sheet's own day)."""
     trips_by_line = defaultdict(list)
     for trip in feed.trips.values():
         block = trip.block_parts
+        if running is not None and trip.service_id not in running:
+            continue
+
         if block is not None and trip.trip_id in feed.trip_stops:
             trips_by_line[(trip.service_id, block[1])].append(trip)
 
@@ -222,7 +228,18 @@ def _published_range(
 
 
 def _trip_id(service_id: str, row: SheetRow) -> str:
-    hours, minutes = divmod(row.start_seconds // 60, 60)
+    return f"{service_id}_{trip_suffix(row)}"
+
+
+def trip_suffix(row: SheetRow) -> str:
+    """What follows the service_id in a run's trip_id: its activity, line, vehicle and start, and _N without
+    passengers."""
     kind = "" if row.carries_passengers else "_N"
 
-    return f"{service_id}_{row.activity}_{row.route_id}_{row.vehicle_number}_{hours:02}{minutes:02}{kind}"
+    return f"{row.activity}_{row.route_id}_{row.vehicle_number}_{clock_digits(row.start_seconds)}{kind}"
+
+
+def clock_digits(seconds: int) -> str:
+    hours, minutes = divmod(seconds // 60, 60)
+
+    return f"{hours:02}{minutes:02}"

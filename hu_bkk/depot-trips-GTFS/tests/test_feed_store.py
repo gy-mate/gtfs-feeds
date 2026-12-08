@@ -1,0 +1,230 @@
+import datetime
+
+from sqlalchemy import Engine, select
+
+from depot_trips_gtfs.bkv.feed_store import (
+    BkkRows,
+    DatabaseChainSource,
+    FeedStore,
+    ProcessedDay,
+    SheetSource,
+    content_sha256,
+)
+from depot_trips_gtfs.bkv.schedule import ChainOnService, RegularTripLink, RunTrip, trip_suffix
+from depot_trips_gtfs.bkv.sheet import Chain, SheetRow
+from depot_trips_gtfs.database import FeedShape, upgrade
+from depot_trips_gtfs.gtfs import ShapePoint, Stop, TramFeed, Trip
+from depot_trips_gtfs.shapes import Shape
+
+NOW = datetime.datetime(2026, 12, 8, 18, 51, tzinfo=datetime.UTC)
+SERVICE = "D22420K1HPMAA-081"
+FEED_INFO = {"feed_publisher_name": "Example"}
+
+STOPS = {
+    "007967": Stop("007967", "Kelenföld vasútállomás M", 47.465755, 19.021871),
+    "F00001": Stop("F00001", "Depot gate", 47.4600000, 19.0200000),
+    "091817": Stop("091817", "Lehel utca", 47.5, 19.05),
+}
+BKK = BkkRows(
+    agency=[
+        {
+            "agency_id": "BKK",
+            "agency_name": "BKK",
+            "agency_url": "http://www.bkk.hu",
+            "agency_timezone": "Europe/Budapest",
+            "agency_lang": "hu",
+            "agency_phone": "+36 1 3 255 255",
+        }
+    ],
+    routes=[
+        {"agency_id": "BKK", "route_id": "3010", "route_short_name": "1", "route_type": "0", "route_sort_order": "15"}
+    ],
+    stops=[
+        {
+            "stop_id": "007967",
+            "stop_name": "Kelenföld vasútállomás M",
+            "stop_lat": "47.465755",
+            "stop_lon": "19.021871",
+        },
+        {"stop_id": "F00001", "stop_name": "Depot gate", "stop_lat": "47.4600000", "stop_lon": "19.0200000"},
+        {
+            "stop_id": "091817",
+            "stop_name": "Lehel utca",
+            "stop_lat": "47.5",
+            "stop_lon": "19.05",
+            "wheelchair_boarding": "1",
+        },
+    ],
+)
+FEED = TramFeed(
+    stops=STOPS,
+    routes={},
+    trips={"REGULAR": Trip("REGULAR", "3010", SERVICE, "", "", "2", "2")},
+    trip_stops={},
+    service_dates={},
+)
+SEQUENCE: tuple[str, ...] = ("007967", "091817")
+SHAPES: dict[tuple[str, ...], Shape] = {
+    SEQUENCE: Shape(
+        "BKV_DEPOT_abc",
+        [ShapePoint(47.465755, 19.021871, 0.0), ShapePoint(47.5, 19.05, 4321.04)],
+        [0.0, 4321.04],
+    )
+}
+
+
+def pull_out(day: datetime.date, start: int = 3 * 3600 + 42 * 60) -> ProcessedDay:
+    """A pull-out from the depot gate, published from Kelenföld to Lehel utca."""
+    row = SheetRow("GF", "3010", "K1", "HP", "1", start, start + 600, "F00001", "Gate", "F01184", "Lehel", True)
+    trip = RunTrip(
+        trip_id=f"{SERVICE}_{trip_suffix(row)}",
+        row=row,
+        stop_ids=("F00001", *SEQUENCE),
+        times=(start, start + 120, start + 600),
+        published_from=1,
+        published_to=2,
+    )
+    chain = ChainOnService(
+        SERVICE,
+        Chain("GF", "3010", "1", [row]),
+        RegularTripLink("REGULAR", "091817", start + 700, True),
+        [trip],
+    )
+
+    return ProcessedDay(SheetSource(day, f"s3://bucket/export_{day}.xlsx", f'"etag-{day}"'), [chain])
+
+
+def loaded(engine: Engine, *days: ProcessedDay, window_start: datetime.date = datetime.date(2026, 11, 1)) -> FeedStore:
+    upgrade(engine)
+    store = FeedStore(engine)
+    store.load(days, FEED, STOPS, SHAPES, BKK, "2894.20261208", window_start, NOW)
+
+    return store
+
+
+def test_identical_days_share_one_feed_service(postgres_engine: Engine) -> None:
+    store = loaded(postgres_engine, pull_out(datetime.date(2026, 12, 8)), pull_out(datetime.date(2026, 12, 9)))
+
+    files = store.files(FEED_INFO)
+
+    service_id = f"{SERVICE}_20261208"
+    assert files["calendar_dates.txt"] == (
+        ["service_id", "date", "exception_type"],
+        [
+            {"service_id": service_id, "date": "20261208", "exception_type": "1"},
+            {"service_id": service_id, "date": "20261209", "exception_type": "1"},
+        ],
+    )
+    [trip] = files["trips.txt"][1]
+    assert trip == {
+        "route_id": "3010",
+        "trip_id": f"{service_id}_GF_3010_1_0342",
+        "service_id": service_id,
+        "trip_headsign": "Lehel utca",
+        "direction_id": "",
+        "block_id": "D22420_3010_1_GF0342",
+        "shape_id": "BKV_DEPOT_abc",
+        "wheelchair_accessible": "2",
+        "bikes_allowed": "2",
+    }
+    assert files["stop_times.txt"][1] == [
+        {
+            "trip_id": trip["trip_id"],
+            "stop_id": "007967",
+            "arrival_time": "03:44:00",
+            "departure_time": "03:44:00",
+            "stop_sequence": "1",
+            "stop_headsign": "",
+            "pickup_type": "",
+            "drop_off_type": "",
+            "shape_dist_traveled": "0.0",
+        },
+        {
+            "trip_id": trip["trip_id"],
+            "stop_id": "091817",
+            "arrival_time": "03:52:00",
+            "departure_time": "03:52:00",
+            "stop_sequence": "2",
+            "stop_headsign": "",
+            "pickup_type": "",
+            "drop_off_type": "",
+            "shape_dist_traveled": "4321.0",
+        },
+    ]
+    assert [row["stop_id"] for row in files["stops.txt"][1]] == ["007967", "091817"]
+    assert files["stops.txt"][1][0]["stop_lat"] == "47.465755"
+    assert files["routes.txt"][1][0]["route_sort_order"] == "15"
+    assert files["shapes.txt"][1][1]["shape_dist_traveled"] == "4321.0"
+    assert files["feed_info.txt"] == (
+        ["feed_publisher_name", "feed_start_date", "feed_end_date", "feed_version"],
+        [
+            {
+                "feed_publisher_name": "Example",
+                "feed_start_date": "20261208",
+                "feed_end_date": "20261209",
+                "feed_version": "2894.20261208+sheets20261208-20261209",
+            }
+        ],
+    )
+
+
+def test_days_that_differ_get_feed_services_of_their_own(postgres_engine: Engine) -> None:
+    store = loaded(
+        postgres_engine,
+        pull_out(datetime.date(2026, 12, 8)),
+        pull_out(datetime.date(2026, 12, 9), start=4 * 3600),
+    )
+
+    calendar = store.files(FEED_INFO)["calendar_dates.txt"][1]
+
+    assert [(row["service_id"], row["date"]) for row in calendar] == [
+        (f"{SERVICE}_20261208", "20261208"),
+        (f"{SERVICE}_20261209", "20261209"),
+    ]
+
+
+def test_the_realtime_chains_carry_every_stop_and_the_zips_trip_ids(postgres_engine: Engine) -> None:
+    loaded(postgres_engine, pull_out(datetime.date(2026, 12, 8)), pull_out(datetime.date(2026, 12, 9)))
+
+    chains = DatabaseChainSource(postgres_engine).chains(datetime.date(2026, 12, 9), datetime.date(2026, 12, 10))
+
+    [chain] = chains
+    assert chain.dates == frozenset({datetime.date(2026, 12, 9)})
+    assert chain.link is not None and chain.link.trip_id == "REGULAR"
+    [trip] = chain.trips
+    assert trip.trip_id == f"{SERVICE}_20261208_GF_3010_1_0342"
+    assert [stop.stop_id for stop in trip.stops] == ["F00001", *SEQUENCE]
+    assert (trip.published_from, trip.published_to) == (1, 2)
+
+
+def test_days_before_the_window_go_with_the_shapes_only_they_used(postgres_engine: Engine) -> None:
+    store = loaded(postgres_engine, pull_out(datetime.date(2026, 11, 1)))
+    source = DatabaseChainSource(postgres_engine)
+    version = source.version()
+
+    store.load([], None, {}, {}, BkkRows([], [], []), "2894.20261208", datetime.date(2026, 11, 2), NOW)
+
+    assert store.window() is None
+    assert source.version() != version
+    with postgres_engine.connect() as connection:
+        assert connection.scalars(select(FeedShape.shape_id)).all() == []
+
+
+def test_a_day_built_again_replaces_its_rows(postgres_engine: Engine) -> None:
+    day = datetime.date(2026, 12, 8)
+    store = loaded(postgres_engine, pull_out(day))
+
+    store.load([pull_out(day, start=5 * 3600)], FEED, STOPS, SHAPES, BKK, "2895", datetime.date(2026, 11, 1), NOW)
+
+    [trip] = store.files(FEED_INFO)["trips.txt"][1]
+    assert trip["trip_id"].endswith("_GF_3010_1_0500")
+    assert store.built_days()[day].bkk_feed_version == "2895"
+
+
+def test_an_unchanged_feed_has_the_same_hash(postgres_engine: Engine) -> None:
+    store = loaded(postgres_engine, pull_out(datetime.date(2026, 12, 8)))
+    sha256 = content_sha256(store.files(FEED_INFO))
+
+    store.record_export("v", sha256, NOW)
+
+    assert store.last_export_sha256() == sha256 == content_sha256(store.files(FEED_INFO))

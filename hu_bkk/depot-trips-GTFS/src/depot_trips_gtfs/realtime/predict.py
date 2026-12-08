@@ -81,32 +81,6 @@ class Prediction:
     next_stop_index: dict[str, int]
 
 
-def parse_index(index: dict) -> list[IndexChain]:
-    chains = []
-    for chain in index["chains"]:
-        link = chain["link"]
-        chains.append(
-            IndexChain(
-                service_id=chain["service_id"],
-                dates=frozenset(datetime.date.fromisoformat(date) for date in chain["dates"]),
-                activity=chain["activity"],
-                route_id=chain["route_id"],
-                link=IndexLink(link["trip_id"], link["stop_id"], link["scheduled_seconds"]) if link else None,
-                trips=tuple(
-                    IndexTrip(
-                        trip["trip_id"],
-                        trip["published_from"],
-                        trip["published_to"],
-                        tuple(IndexStop(stop_id, lat, lon, seconds) for stop_id, lat, lon, seconds in trip["stops"]),
-                    )
-                    for trip in chain["trips"]
-                ),
-            )
-        )
-
-    return chains
-
-
 def read_operator_feeds(trip_updates: bytes, vehicle_positions: bytes) -> OperatorFeeds:
     updates = gtfs_realtime_pb2.FeedMessage()
     updates.ParseFromString(trip_updates)

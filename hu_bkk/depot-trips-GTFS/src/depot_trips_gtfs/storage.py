@@ -108,13 +108,20 @@ def read_bytes(uri: str) -> bytes:
 
 def list_uris(prefix_uri: str) -> Iterator[str]:
     """Every object's URI under the prefix, in key order."""
+    for uri, _ in list_objects(prefix_uri):
+        yield uri
+
+
+def list_objects(prefix_uri: str) -> Iterator[tuple[str, str]]:
+    """Every object's URI under the prefix with its ETag, which changes with its content, in key order; folder
+    placeholders left out."""
     bucket, prefix = split_uri(prefix_uri)
     pages = boto3.client("s3").get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
 
     for page in pages:
         for item in page.get("Contents", []):
             if not item["Key"].endswith("/"):
-                yield f"s3://{bucket}/{item['Key']}"
+                yield f"s3://{bucket}/{item['Key']}", item["ETag"]
 
 
 def split_uri(uri: str) -> tuple[str, str]:
