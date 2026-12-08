@@ -81,10 +81,13 @@ https://kimittud.hu/request/kocsiszini_menetek_rendje oldalon olvasható közada
 hasonlóan, azzal megegyező formátumban) a {first}{from_suffix} {last}-ig tartó időszak egyes napjain Önök által üzemeltetett valamennyi kocsiszíni \
 (kocsiszínbe tartó vagy onnan induló, villamos által teljesített, menetrendben meghirdetett, közforgalmú menet \
 teljesítésével összefüggő, annak érkezési megállójától induló vagy indulási megállójához tartó) menet…
-• ForTe-viszonylatszámát (pl.: 3190)
-• menetrendtípusát (pl.: RKE)
+• ForTe-viszonylatszámát (pl.: 3010)
+• a tevékenység viszonylatszámát (pl.: 3KT01)
+• menetrendtípusát (pl.: RAA)
 • naptípusát (pl.: HP)
+• menetrendszámát (pl.: D27030)
 • forgalmi számát
+• a tevékenység forgalmi számát
 • kapcsolódó telephelyét (pl.: VKU)
 • járműtípusát (pl.: KCS7)
 • tevékenységét (GF vagy FG)
@@ -94,7 +97,9 @@ teljesítésével összefüggő, annak érkezési megállójától induló vagy 
 • kezdés helyének megállónevét
 • végzés helyének ForTe-megállókódját (pl.: F01184)
 • végzés helyének megállónevét
-• szállít-e utasokat (I / N).
+• szállít-e utasokat (I / N)
+• útvonalvezetését (pl.: CT52)
+• az útvonal hosszát méterben.
 
 Az Infotv. 30. § (2) bekezdése szerint kérem, hogy az igényelt adatokat elektronikus úton szíveskedjen részemre a \
 feladó e-mail címre megküldeni.
