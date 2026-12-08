@@ -15,17 +15,24 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
 
 ### How the schedule is made
 
-- **Which days.** Each day has its own sheet (see below). Its runs go on the BKK services of that day whose
-  `service_id` carries the run's variant, `MR típ` + `Nap-típ` (e.g. `K1HP`), on the vehicle's own line. Days whose
-  trips come out the same on a BKK service share one service in the feed, named `<BKK service_id>_<first day>`.
+- **Which days.** Each day has its own sheet (see below). Its runs go on the BKK service of that day whose
+  `service_id` starts with the run's timetable, `MR száma` (e.g. `D21718`), and its variant, `MR típ` + `Nap-típ`
+  (e.g. `AHC`), on the vehicle's own line; sheets without `MR száma` match by variant alone. Days whose trips come out
+  the same on a BKK service share one service in the feed, named `<BKK service_id>_<first day>`.
+- **Which line.** A run is published under the line it is performed as, `Tev. visz.` (e.g. a line 4 vehicle's run as
+  line 6), where BKK's feed has that line, and follows that line's and vehicle's (`Tev. forgsz.`) regular trip.
 - **Every hour** the build fetches BKK's feed, processes the sheets of the days that are new, or whose sheet or BKK
   feed changed, and loads them into the app's PostgreSQL (its `gtfs` schema). It then writes the zip from the
   database's views, and uploads it when it changed. Days already past are never built again, so the zip keeps the
-  last 30 days even after BKK's feed drops them; older days are deleted.
+  last 30 days even after BKK's feed drops them; older days are deleted. When the build's logic changes
+  (`BUILD_VERSION`), the days BKK's feed still covers are built again.
 - **Which stops.** Each run's path goes over the tracks BKK's own tram trips use, with depot tracks, turns onto
-  another line's tracks, and turning loops where vehicles change trips. Paths the network can't settle are fixed in
-  [`paths.yaml`](src/depot_trips_gtfs/bkv/paths.yaml); `depot-trips-gtfs BKV review-paths` lists the ones still open,
-  and `depot-trips-gtfs BKV verify-paths` compares the paths with trams seen in recorded VehiclePositions snapshots,
+  another line's tracks, and turning loops where vehicles change trips. Where the sheet gives the route's length
+  (`Útv. hossz`), the path must fit it within 10% (or 150 m), measured along BKK's shapes plus the track inside the
+  depots at its ends, which each build learns from the runs it can settle. Paths the network can't settle are fixed in
+  [`paths.yaml`](src/depot_trips_gtfs/bkv/paths.yaml), with a `length` where one pair of stops has several routes;
+  `depot-trips-gtfs BKV review-paths` lists the ones still open and those whose length doesn't fit, and
+  `depot-trips-gtfs BKV verify-paths` compares the paths with trams seen in recorded VehiclePositions snapshots,
   between their trips and the depots' grounds in OSM, noting the Alerts that close or divert a stretch.
   Depots without a gate stop in BKK's feed get one from OSM (`ref:bkk`).
 - **Which part is published.** Trips end at the last stop where passengers may get off and start at the first where
@@ -90,7 +97,7 @@ that is mailed again. The episodes are kept in the app's PostgreSQL, or in memor
 uv sync
 uv run depot-trips-gtfs BKV build --gtfs budapest_gtfs.zip --sheets sheets/ --out-dir out  # into POSTGRES_HOST's database
 BKK_API_KEY=… uv run depot-trips-gtfs BKV realtime --once TripUpdates.pb  # from POSTGRES_HOST's database
-uv run depot-trips-gtfs BKV review-paths --gtfs budapest_gtfs.zip --sheet sheet.xlsx --out paths-report.json
+uv run depot-trips-gtfs BKV review-paths --gtfs budapest_gtfs.zip --sheet sheets/*.xlsx --out paths-report.json
 uv run depot-trips-gtfs BKV verify-paths --gtfs budapest_gtfs.zip --sheet sheet.xlsx \
   --observed-gtfs gtfs_valid_while_recording.zip --snapshots snapshots/ --out observed-report.json
 uv run depot-trips-gtfs BKV foi --dry-run  # the request that is due, printed; with POSTGRES_HOST, from the real state

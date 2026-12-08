@@ -25,7 +25,7 @@ import httpx
 from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows
 from depot_trips_gtfs.bkv.feed_store import BkkRows, FeedStore, ProcessedDay, SheetSource, content_sha256
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE
-from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services
+from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, run_ends
 from depot_trips_gtfs.bkv.sheet import read_sheet
 from depot_trips_gtfs.database import BuiltDay, engine_from_environment, upgrade
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, write_feed
@@ -42,6 +42,9 @@ FEED_NAME = "gtfs_hu_bkv_depot-trips.zip"
 LOCAL_TIMEZONE = ZoneInfo("Europe/Budapest")
 # The zip keeps the days from this many before today.
 ROLLING_PAST_DAYS = 30
+# Raised whenever the build makes a day's trips differently, so the days BKK's feed still covers are built again.
+# 2: paths chosen by the sheets' route lengths; runs under the line they run as; services by MR száma.
+BUILD_VERSION = 2
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244
@@ -98,6 +101,7 @@ def build_and_upload(gtfs: str | None, sheets: str | None, out_dir: Path | None,
             bkk_feed_version,
             window_start,
             now,
+            BUILD_VERSION,
         )
         window = store.window()
         if window is None:
@@ -154,9 +158,11 @@ def days_to_process(
     coverage: tuple[datetime.date, datetime.date],
     bkk_feed_version: str,
     window_start: datetime.date,
+    build_version: int | None = None,
 ) -> list[SheetSource]:
-    """Today and later: the days not built yet, or built from another sheet or BKK feed. Earlier days: only those
-    never built that BKK's feed still covers; the rest stay as they were built."""
+    """Today and later: the days not built yet, or built from another sheet or BKK feed. Earlier days: those never
+    built, or built with older build logic, that BKK's feed still covers; the rest stay as they were built."""
+    build_version = BUILD_VERSION if build_version is None else build_version
     coverage_start, coverage_end = coverage
     todo = []
     for source in sources:
@@ -164,14 +170,12 @@ def days_to_process(
             continue
 
         known = built.get(source.day)
+        outdated = known is None or known.build_version != build_version
         if source.day >= today:
-            changed = known is None or (known.sheet_version, known.bkk_feed_version) != (
-                source.version,
-                bkk_feed_version,
-            )
+            changed = outdated or (known.sheet_version, known.bkk_feed_version) != (source.version, bkk_feed_version)
             if changed:
                 todo.append(source)
-        elif known is None and source.day >= coverage_start:
+        elif outdated and source.day >= coverage_start:
             todo.append(source)
 
     return sorted(todo, key=lambda source: source.day)
@@ -202,7 +206,7 @@ def process(archive: GtfsArchive, todo: list[SheetSource], downloads_dir: Path) 
         for date in dates:
             services_by_day[date].add(service_id)
 
-    days = []
+    sheets = []
     for source in todo:
         sheet = read_sheet(local_copy(source.uri, downloads_dir / f"sheet-{source.day}{SHEET_SUFFIX}"))
         if sheet.reference_date != source.day:
@@ -211,6 +215,17 @@ def process(archive: GtfsArchive, todo: list[SheetSource], downloads_dir: Path) 
             )
             continue
 
+        sheets.append((source, sheet))
+
+    allowances = finder.learn_depot_allowances(run_ends(row) for _, sheet in sheets for row in sheet.rows)
+    if allowances:
+        logger.info(
+            "Track inside the depots: %s",
+            ", ".join(f"{network.stops[gate].name} {metres:.0f} m" for gate, metres in sorted(allowances.items())),
+        )
+
+    days = []
+    for source, sheet in sheets:
         chains = chains_on_services(
             sheet, feed, network, finder, depot_stops.publishing_rules, services_by_day[source.day]
         )
@@ -235,7 +250,7 @@ def _bkk_rows(archive: GtfsArchive, days: list[ProcessedDay], depot_stop_rows: l
     """BKK's rows the processed days use: their routes and those routes' agency, their stops and the stations above
     them, and BKV's depot gates."""
     chains: list[ChainOnService] = [chain for day in days for chain in day.chains]
-    route_ids = {trip.row.route_id for chain in chains for trip in chain.trips}
+    route_ids = {trip.published_route_id for chain in chains for trip in chain.trips}
     stop_ids = {stop_id for chain in chains for trip in chain.trips for stop_id in trip.stop_ids}
 
     routes = [row for row in archive.rows("routes.txt") if row["route_id"] in route_ids]

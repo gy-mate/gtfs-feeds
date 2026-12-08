@@ -33,11 +33,25 @@ class SheetRow:
     to_code: str
     to_name: str
     carries_passengers: bool
+    # Columns the sheets have since December 2026; None in older ones.
+    # MR száma: the timetable, which BKK's service_ids start with, e.g. D21718.
+    timetable_number: str | None = None
+    # Tev. visz. and Tev. forgsz.: the line and vehicle number the run is performed as, e.g. line 4's vehicle as 6.
+    run_route_id: str | None = None
+    run_vehicle_number: str | None = None
+    # Útv. vez. and Útv. hossz: BKV's code of the route the run takes, and its length in metres.
+    routing_code: str | None = None
+    route_metres: int | None = None
 
     @property
     def variant(self) -> str:
         """The service variant BKK's service_ids carry after their numeric prefix, e.g. K1HP."""
         return self.timetable_type + self.day_type
+
+    @property
+    def published_route_id(self) -> str:
+        """The line the run is performed as, where the sheet says, else its own line."""
+        return self.run_route_id or self.route_id
 
 
 @dataclass
@@ -172,10 +186,28 @@ def _runs(cells: Sequence[Sequence[object]]) -> list[SheetRow]:
                 to_code=str(row[to_code_column]).strip(),
                 to_name=str(row[to_code_column + 1]).strip(),
                 carries_passengers=row[column["Utas"]] == "I",
+                timetable_number=_optional_text(row, column.get("MR száma")),
+                run_route_id=_optional_text(row, column.get("Tev. visz.")),
+                run_vehicle_number=_optional_text(row, column.get("Tev. forgsz.")),
+                routing_code=_optional_text(row, column.get("Útv. vez.")),
+                route_metres=_optional_metres(row, column.get("Útv. hossz")),
             )
         )
 
     return runs
+
+
+def _optional_text(row: Sequence[object], index: int | None) -> str | None:
+    if index is None or index >= len(row) or row[index] in (None, ""):
+        return None
+
+    return str(row[index]).strip() or None
+
+
+def _optional_metres(row: Sequence[object], index: int | None) -> int | None:
+    text = _optional_text(row, index)
+
+    return round(float(text)) if text else None
 
 
 def _seconds_of_day(value: object) -> int:

@@ -4,7 +4,8 @@ import logging
 import math
 import statistics
 from collections import defaultdict
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import astuple, dataclass
 from itertools import islice
 from pathlib import Path
 from typing import Literal
@@ -44,9 +45,17 @@ PATHS_TO_COMPARE = 8
 PLAUSIBLE_SLOWDOWN_FACTOR = 1.5
 PLAUSIBLE_SLOWDOWN_SECONDS = 300
 
+# A path fits a run whose sheet gives its route's length when the path, with the track inside the depots at its ends,
+# is this close to it. Where none of the fastest paths fits, this many are searched.
+LENGTH_TOLERANCE_SHARE = 0.10
+LENGTH_TOLERANCE_METRES = 150
+PATHS_TO_COMPARE_BY_LENGTH = 30
+# The track inside a depot's grounds, learned from the runs to or from it whose path is settled.
+MOST_DEPOT_ALLOWANCE_METRES = 1200
+
 SOURCE, TARGET = "__source__", "__target__"
 
-type Status = Literal["override", "unique", "ambiguous", "no_path"]
+type Status = Literal["override", "unique", "ambiguous", "no_path", "length_mismatch"]
 
 
 class UnknownStopError(LookupError):
@@ -58,6 +67,15 @@ class Candidate:
     stop_ids: tuple[str, ...]
     seconds: float
     lines_per_hop: tuple[str, ...]
+    metres: float = 0.0
+
+
+@dataclass(frozen=True)
+class Override:
+    """A path the paths file settles for a pair; `length` (the sheet's Útv. hossz) picks it among the pair's others."""
+
+    stop_ids: tuple[str, ...]
+    length: int | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +85,10 @@ class Resolution:
     stop_ids: tuple[str, ...]
     status: Status
     candidates: tuple[Candidate, ...]
+    # The run's route length on the sheet, the path's with the depots' inner track, and whether they disagree.
+    sheet_metres: int | None = None
+    expected_metres: float | None = None
+    length_off: bool = False
 
 
 class TramNetwork:
@@ -85,6 +107,7 @@ class TramNetwork:
         self.graph = networkx.DiGraph()
 
         running_seconds = defaultdict(list)
+        running_metres = defaultdict(list)
         lines = defaultdict(set)
         self.lines_at_stop: dict[str, set[str]] = defaultdict(set)
         for trip_id, trip_stops in feed.trip_stops.items():
@@ -95,13 +118,18 @@ class TramNetwork:
             hops = zip(trip_stops.stop_ids, trip_stops.stop_ids[1:], strict=False)
             for index, (from_id, to_id) in enumerate(hops):
                 running_seconds[(from_id, to_id)].append(trip_stops.arrivals[index + 1] - trip_stops.departures[index])
+                metres = trip_stops.distances[index + 1] - trip_stops.distances[index]
+                if math.isfinite(metres) and metres > 0:
+                    running_metres[(from_id, to_id)].append(metres)
                 lines[(from_id, to_id)].add(line)
 
         for (from_id, to_id), seconds in running_seconds.items():
+            along_shapes = running_metres.get((from_id, to_id))
             self.graph.add_edge(
                 from_id,
                 to_id,
                 seconds=max(MINIMUM_HOP_SECONDS, statistics.median(seconds)),
+                metres=statistics.median(along_shapes) if along_shapes else self._straight_metres(from_id, to_id),
                 lines=_sorted_lines(lines[(from_id, to_id)]),
             )
 
@@ -132,7 +160,7 @@ class TramNetwork:
                 metres = distance_metres(self.stops[end], self.stops[start])
                 if metres <= TURNING_LOOP_RADIUS_METRES:
                     seconds = max(MINIMUM_HOP_SECONDS, metres / (DEPOT_TRACK_SPEED_KMH / 3.6))
-                    self.graph.add_edge(end, start, seconds=seconds, lines=(TURNING_LOOP,))
+                    self.graph.add_edge(end, start, seconds=seconds, metres=metres, lines=(TURNING_LOOP,))
 
     def _join_junctions(self, served: set[str]) -> None:
         by_name = defaultdict(list)
@@ -145,7 +173,13 @@ class TramNetwork:
                     close = distance_metres(self.stops[a], self.stops[b]) <= JUNCTION_RADIUS_METRES
                     other_lines = self.lines_at_stop[a] != self.lines_at_stop[b]
                     if a != b and close and other_lines and not self.graph.has_edge(a, b):
-                        self.graph.add_edge(a, b, seconds=JUNCTION_PENALTY_SECONDS, lines=("junction",))
+                        self.graph.add_edge(
+                            a,
+                            b,
+                            seconds=JUNCTION_PENALTY_SECONDS,
+                            metres=self._straight_metres(a, b),
+                            lines=("junction",),
+                        )
 
     def _join_gate(self, gate_stop_id: str) -> None:
         if gate_stop_id not in self.stops or gate_stop_id in self.gate_stop_ids:
@@ -156,7 +190,7 @@ class TramNetwork:
             seconds = max(MINIMUM_HOP_SECONDS, metres / (DEPOT_TRACK_SPEED_KMH / 3.6))
             for from_id, to_id in ((gate_stop_id, stop_id), (stop_id, gate_stop_id)):
                 if not self.graph.has_edge(from_id, to_id):
-                    self.graph.add_edge(from_id, to_id, seconds=seconds, lines=(OFF_NETWORK_TRACK,))
+                    self.graph.add_edge(from_id, to_id, seconds=seconds, metres=metres, lines=(OFF_NETWORK_TRACK,))
 
     def track_joins(self, gate_stop_id: str) -> dict[str, float]:
         """The stops a gate's tracks lead to, with their distance: the known ones, else the nearest few."""
@@ -203,6 +237,13 @@ class TramNetwork:
 
         return max(MINIMUM_HOP_SECONDS, metres / (DEPOT_TRACK_SPEED_KMH / 3.6))
 
+    def hop_metres(self, from_id: str, to_id: str) -> float:
+        """Length of a hop: along the trams' shapes where they run it, else as the crow flies."""
+        if self.graph.has_edge(from_id, to_id):
+            return self.graph.edges[from_id, to_id]["metres"]
+
+        return self._straight_metres(from_id, to_id)
+
     def candidate(self, stop_ids: tuple[str, ...]) -> Candidate:
         hops = list(zip(stop_ids, stop_ids[1:], strict=False))
 
@@ -213,9 +254,18 @@ class TramNetwork:
                 "/".join(self.graph.edges[a, b]["lines"]) if self.graph.has_edge(a, b) else "no regular service"
                 for a, b in hops
             ),
+            metres=sum(self.hop_metres(a, b) for a, b in hops),
         )
 
-    def fastest_paths(self, sources: list[str], targets: list[str]) -> list[tuple[str, ...]]:
+    def _straight_metres(self, from_id: str, to_id: str) -> float:
+        if from_id not in self.stops or to_id not in self.stops:
+            return 0.0
+
+        return distance_metres(self.stops[from_id], self.stops[to_id])
+
+    def fastest_paths(
+        self, sources: list[str], targets: list[str], count: int = PATHS_TO_COMPARE
+    ) -> list[tuple[str, ...]]:
         for source in sources:
             self.graph.add_edge(SOURCE, source, seconds=0)
         for target in targets:
@@ -233,7 +283,7 @@ class TramNetwork:
 
         try:
             paths = networkx.shortest_simple_paths(self.graph, SOURCE, TARGET, weight=seconds_unless_through_a_gate)
-            return [tuple(path[1:-1]) for path in islice(paths, PATHS_TO_COMPARE)]
+            return [tuple(path[1:-1]) for path in islice(paths, count)]
         except networkx.NetworkXNoPath:
             return []
         finally:
@@ -241,33 +291,96 @@ class TramNetwork:
             self.graph.remove_node(TARGET)
 
 
+@dataclass(frozen=True)
+class RunEnds:
+    """What resolving a run's path takes: its ends as the sheet names them, its scheduled time and route length."""
+
+    from_code: str
+    from_name: str
+    to_code: str
+    to_name: str
+    scheduled_seconds: int
+    sheet_metres: int | None = None
+
+
 class PathFinder:
-    def __init__(self, network: TramNetwork, overrides: dict[tuple[str, str], tuple[str, ...]]) -> None:
+    def __init__(self, network: TramNetwork, overrides: dict[tuple[str, str], tuple[Override, ...]]) -> None:
         self.network = network
         self.overrides = overrides
-        self._resolved: dict[tuple[str, str, str, str, int], Resolution] = {}
+        # The track inside each depot's grounds, by its gate stop; see learn_depot_allowances.
+        self.depot_allowances: dict[str, float] = {}
+        self._resolved: dict[RunEnds, Resolution] = {}
 
-    def resolve(self, from_code: str, from_name: str, to_code: str, to_name: str, scheduled_seconds: int) -> Resolution:
-        key = (from_code, from_name, to_code, to_name, scheduled_seconds)
-        if key not in self._resolved:
-            self._resolved[key] = self._resolve(from_code, from_name, to_code, to_name, scheduled_seconds)
-
-        return self._resolved[key]
-
-    def _resolve(
-        self, from_code: str, from_name: str, to_code: str, to_name: str, scheduled_seconds: int
+    def resolve(
+        self,
+        from_code: str,
+        from_name: str,
+        to_code: str,
+        to_name: str,
+        scheduled_seconds: int,
+        sheet_metres: int | None = None,
     ) -> Resolution:
-        if (from_code, to_code) in self.overrides:
-            stop_ids = self.overrides[(from_code, to_code)]
+        """The stops a run passes. With the sheet's route length, the path must fit it; without, the fastest wins."""
+        run = RunEnds(from_code, from_name, to_code, to_name, scheduled_seconds, sheet_metres)
+        if run not in self._resolved:
+            self._resolved[run] = self._resolve(run)
 
-            return Resolution(from_code, to_code, stop_ids, "override", (self.network.candidate(stop_ids),))
+        return self._resolved[run]
 
-        sources = self.network.endpoints(from_code, from_name)
-        targets = self.network.endpoints(to_code, to_name)
+    def learn_depot_allowances(self, runs: Iterable[RunEnds]) -> dict[str, float]:
+        """Per depot, how much longer the sheet's routes are than the paths to its gate: the median over the runs with
+        one end at that depot whose path the network settles by time alone."""
+        differences = defaultdict(list)
+        for run in runs:
+            if run.sheet_metres is None or (run.from_code in self.network.depot_stop_ids) == (
+                run.to_code in self.network.depot_stop_ids
+            ):
+                continue
+
+            try:
+                resolution = self.resolve(*astuple(run)[:5])
+            except UnknownStopError:
+                continue
+
+            if resolution.status in ("unique", "override"):
+                gate = (
+                    resolution.stop_ids[0] if run.from_code in self.network.depot_stop_ids else resolution.stop_ids[-1]
+                )
+                differences[gate].append(run.sheet_metres - self.network.candidate(resolution.stop_ids).metres)
+
+        self.depot_allowances = {
+            gate: min(max(statistics.median(values), 0.0), MOST_DEPOT_ALLOWANCE_METRES)
+            for gate, values in differences.items()
+        }
+        self._resolved.clear()
+
+        return self.depot_allowances
+
+    def expected_metres(self, candidate: Candidate) -> float:
+        """The candidate's length with the track inside the depots at its ends, to compare with a sheet's."""
+        ends = {candidate.stop_ids[0], candidate.stop_ids[-1]} if candidate.stop_ids else set()
+
+        return candidate.metres + sum(self.depot_allowances.get(stop_id, 0.0) for stop_id in ends)
+
+    def fits(self, candidate: Candidate, sheet_metres: int) -> bool:
+        tolerance = max(LENGTH_TOLERANCE_SHARE * sheet_metres, LENGTH_TOLERANCE_METRES)
+
+        return abs(sheet_metres - self.expected_metres(candidate)) <= tolerance
+
+    def _resolve(self, run: RunEnds) -> Resolution:
+        if (run.from_code, run.to_code) in self.overrides:
+            return self._overridden(run)
+
+        sources = self.network.endpoints(run.from_code, run.from_name)
+        targets = self.network.endpoints(run.to_code, run.to_name)
         candidates = self._distinct_candidates(sources, targets)
+        plausible = self._plausible(candidates, run.scheduled_seconds)
 
-        plausible_limit = scheduled_seconds * PLAUSIBLE_SLOWDOWN_FACTOR + PLAUSIBLE_SLOWDOWN_SECONDS
-        plausible = [candidate for candidate in candidates if candidate.seconds <= plausible_limit]
+        if run.sheet_metres is not None:
+            by_length = self._by_length(run, sources, targets, candidates, plausible)
+            if by_length is not None:
+                return by_length
+
         if plausible:
             fastest = plausible[0]
             rivals = [
@@ -277,26 +390,119 @@ class PathFinder:
                 and not self._same_route(candidate, fastest)
             ]
             if not rivals:
-                return Resolution(from_code, to_code, plausible[0].stop_ids, "unique", tuple(candidates))
+                if run.sheet_metres is None:
+                    return Resolution(run.from_code, run.to_code, fastest.stop_ids, "unique", tuple(candidates))
+
+                # No path fits the sheet's length: keep the fastest, as without it, and say so.
+                logger.warning(
+                    "No path from %s %s to %s %s fits its %d m route; using the fastest, %.0f m long",
+                    run.from_code,
+                    run.from_name,
+                    run.to_code,
+                    run.to_name,
+                    run.sheet_metres,
+                    self.expected_metres(fastest),
+                )
+
+                return Resolution(
+                    run.from_code,
+                    run.to_code,
+                    fastest.stop_ids,
+                    "length_mismatch",
+                    tuple(candidates),
+                    run.sheet_metres,
+                    self.expected_metres(fastest),
+                    length_off=True,
+                )
 
             status: Status = "ambiguous"
         else:
             status = "no_path"
 
+        return self._endpoints_only(run, status, candidates, sources, targets)
+
+    def _overridden(self, run: RunEnds) -> Resolution:
+        """The paths file's path for the pair: of several, the one whose length is closest to the run's route."""
+        overrides = self.overrides[(run.from_code, run.to_code)]
+        if run.sheet_metres is not None and len(overrides) > 1:
+            sheet_metres = run.sheet_metres
+            override = min(
+                overrides,
+                key=lambda o: abs(o.length - sheet_metres) if o.length is not None else math.inf,
+            )
+        else:
+            override = next((o for o in overrides if o.length is None), overrides[0])
+
+        candidate = self.network.candidate(override.stop_ids)
+        length_off = run.sheet_metres is not None and not self.fits(candidate, run.sheet_metres)
+
+        return Resolution(
+            run.from_code,
+            run.to_code,
+            override.stop_ids,
+            "override",
+            (candidate,),
+            run.sheet_metres,
+            self.expected_metres(candidate),
+            length_off,
+        )
+
+    def _by_length(
+        self,
+        run: RunEnds,
+        sources: list[str],
+        targets: list[str],
+        candidates: list[Candidate],
+        plausible: list[Candidate],
+    ) -> Resolution | None:
+        """The one route among the plausible paths that fits the sheet's length, searching further when the fastest
+        don't; an ambiguous resolution when routes that differ both fit; None when none does."""
+        assert run.sheet_metres is not None
+        sheet_metres = run.sheet_metres
+        fitting = [candidate for candidate in plausible if self.fits(candidate, sheet_metres)]
+        if not fitting:
+            candidates = self._distinct_candidates(sources, targets, PATHS_TO_COMPARE_BY_LENGTH)
+            plausible = self._plausible(candidates, run.scheduled_seconds)
+            fitting = [candidate for candidate in plausible if self.fits(candidate, sheet_metres)]
+            if not fitting:
+                return None
+
+        best = min(fitting, key=lambda candidate: abs(sheet_metres - self.expected_metres(candidate)))
+        if any(not self._same_route(candidate, best) for candidate in fitting):
+            return self._endpoints_only(run, "ambiguous", candidates, sources, targets)
+
+        return Resolution(
+            run.from_code,
+            run.to_code,
+            best.stop_ids,
+            "unique",
+            tuple(candidates),
+            sheet_metres,
+            self.expected_metres(best),
+        )
+
+    def _plausible(self, candidates: list[Candidate], scheduled_seconds: int) -> list[Candidate]:
+        plausible_limit = scheduled_seconds * PLAUSIBLE_SLOWDOWN_FACTOR + PLAUSIBLE_SLOWDOWN_SECONDS
+
+        return [candidate for candidate in candidates if candidate.seconds <= plausible_limit]
+
+    def _endpoints_only(
+        self, run: RunEnds, status: Status, candidates: list[Candidate], sources: list[str], targets: list[str]
+    ) -> Resolution:
         endpoints = (
-            candidates[0].stop_ids[0] if candidates else self._any_stop(from_code, from_name, sources),
-            candidates[0].stop_ids[-1] if candidates else self._any_stop(to_code, to_name, targets),
+            candidates[0].stop_ids[0] if candidates else self._any_stop(run.from_code, run.from_name, sources),
+            candidates[0].stop_ids[-1] if candidates else self._any_stop(run.to_code, run.to_name, targets),
         )
         logger.warning(
             "%s path from %s %s to %s %s: using its endpoints only; add it to the paths file",
             status.replace("_", " ").capitalize(),
-            from_code,
-            from_name,
-            to_code,
-            to_name,
+            run.from_code,
+            run.from_name,
+            run.to_code,
+            run.to_name,
         )
 
-        return Resolution(from_code, to_code, endpoints, status, tuple(candidates))
+        return Resolution(run.from_code, run.to_code, endpoints, status, tuple(candidates), run.sheet_metres)
 
     def _any_stop(self, code: str, name: str, tram_stops: list[str]) -> str:
         """A stop to end a run at when no tram path reaches it: a tram platform, else any stop of the name."""
@@ -312,13 +518,15 @@ class PathFinder:
 
         raise UnknownStopError(f"No stop for {code} {name}")
 
-    def _distinct_candidates(self, sources: list[str], targets: list[str]) -> list[Candidate]:
+    def _distinct_candidates(
+        self, sources: list[str], targets: list[str], count: int = PATHS_TO_COMPARE
+    ) -> list[Candidate]:
         """The fastest paths, one per sequence of stop names, so platforms alone do not make two paths rivals."""
         if not sources or not targets:
             return []
 
         distinct: dict[tuple[str, ...], Candidate] = {}
-        for stop_ids in self.network.fastest_paths(sources, targets):
+        for stop_ids in self.network.fastest_paths(sources, targets, count):
             names = self._names(stop_ids)
             if names not in distinct:
                 distinct[names] = self.network.candidate(stop_ids)
@@ -344,15 +552,20 @@ class PathFinder:
         return all(name in remaining for name in shorter)
 
 
-def load_overrides(path: Path) -> dict[tuple[str, str], tuple[str, ...]]:
+def load_overrides(path: Path) -> dict[tuple[str, str], tuple[Override, ...]]:
+    """The paths file's paths by (from, to) code: one per pair, or one per route length where a pair has several."""
     if not path.exists():
         return {}
 
     entries = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    overrides: dict[tuple[str, str], list[Override]] = defaultdict(list)
+    for entry in entries:
+        length = entry.get("length")
+        overrides[(str(entry["from"]), str(entry["to"]))].append(
+            Override(tuple(str(stop_id) for stop_id in entry["stops"]), int(length) if length is not None else None)
+        )
 
-    return {
-        (str(entry["from"]), str(entry["to"])): tuple(str(stop_id) for stop_id in entry["stops"]) for entry in entries
-    }
+    return {pair: tuple(paths) for pair, paths in overrides.items()}
 
 
 def distance_metres(a: Stop, b: Stop) -> float:

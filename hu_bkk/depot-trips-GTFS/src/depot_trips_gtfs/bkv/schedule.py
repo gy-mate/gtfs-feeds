@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from depot_trips_gtfs.bkv.depots import PublishingRules
 from depot_trips_gtfs.bkv.sheet import Activity, Chain, DepotSheet, SheetRow
 from depot_trips_gtfs.gtfs import TramFeed, Trip
-from depot_trips_gtfs.paths import PathFinder, TramNetwork, UnknownStopError
+from depot_trips_gtfs.paths import PathFinder, RunEnds, TramNetwork, UnknownStopError
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,12 @@ class RunTrip:
     times: tuple[int, ...]
     published_from: int | None
     published_to: int | None
+    # The line it is published under: the one it is performed as, where BKK's feed has it.
+    route_id: str | None = None
+
+    @property
+    def published_route_id(self) -> str:
+        return self.route_id or self.row.route_id
 
     @property
     def published(self) -> bool:
@@ -82,8 +88,7 @@ def chains_on_services(
 
     instances = []
     for chain in sheet.chains_with_passengers:
-        variant = chain.rows[0].variant
-        services = services_by_route_variant.get((chain.route_id, variant), [])
+        services = services_by_route_variant.get(_service_key(chain.rows[0]), [])
         if not services:
             continue
 
@@ -92,7 +97,12 @@ def chains_on_services(
         for row in rows:
             try:
                 resolution = finder.resolve(
-                    row.from_code, row.from_name, row.to_code, row.to_name, row.end_seconds - row.start_seconds
+                    row.from_code,
+                    row.from_name,
+                    row.to_code,
+                    row.to_name,
+                    row.end_seconds - row.start_seconds,
+                    row.route_metres,
                 )
             except UnknownStopError as error:
                 logger.warning("Leaving out %s %s → %s: %s", row.route_id, row.from_name, row.to_name, error)
@@ -113,7 +123,15 @@ def chains_on_services(
                     _published_range(stop_ids, row.activity, rules) if row.carries_passengers else (None, None)
                 )
                 instance.trips.append(
-                    RunTrip(_trip_id(service_id, row), row, stop_ids, times, published_from, published_to)
+                    RunTrip(
+                        _trip_id(service_id, row),
+                        row,
+                        stop_ids,
+                        times,
+                        published_from,
+                        published_to,
+                        route_id=_published_route_id(row, feed),
+                    )
                 )
 
             instances.append(instance)
@@ -123,33 +141,72 @@ def chains_on_services(
     return instances
 
 
-def _services_by_route_variant(sheet: DepotSheet, trips_by_line: dict) -> dict[tuple[str, str], list[str]]:
-    """The services of each route's blocks whose service_id carries the sheet's timetable variant (MR típ + Nap-típ)."""
-    wanted = {(row.route_id, row.variant) for row in sheet.rows}
+def run_ends(row: SheetRow) -> RunEnds:
+    """What the path finder needs of a run."""
+    return RunEnds(
+        row.from_code, row.from_name, row.to_code, row.to_name, row.end_seconds - row.start_seconds, row.route_metres
+    )
+
+
+type ServiceKey = tuple[str, str, str | None]
+
+
+def _service_key(row: SheetRow) -> ServiceKey:
+    """What picks a run's BKK services: its line, its variant, and its timetable (MR száma) where the sheet has one."""
+    return row.route_id, row.variant, row.timetable_number
+
+
+def _services_by_route_variant(sheet: DepotSheet, trips_by_line: dict) -> dict[ServiceKey, list[str]]:
+    """The services of each route's blocks whose service_id carries the run's timetable variant (MR típ + Nap-típ),
+    and starts with its MR száma where the sheet gives one."""
+    wanted = {_service_key(row) for row in sheet.rows}
     services = defaultdict(set)
     for (service_id, line), _ in trips_by_line.items():
-        for route_id, variant in wanted:
-            if line == route_id and re.match(SERVICE_ID_PREFIX + re.escape(variant), service_id):
-                services[(route_id, variant)].add(service_id)
+        for key in wanted:
+            route_id, variant, timetable_number = key
+            if line != route_id:
+                continue
+
+            if timetable_number is not None:
+                matches = service_id.startswith(timetable_number + variant)
+            else:
+                matches = re.match(SERVICE_ID_PREFIX + re.escape(variant), service_id) is not None
+
+            if matches:
+                services[key].add(service_id)
 
     return {key: sorted(service_ids) for key, service_ids in services.items()}
 
 
 def _log_variants_without_services(sheet: DepotSheet, services_by_route_variant: dict) -> None:
-    missing = sorted({(row.route_id, row.variant) for row in sheet.rows} - set(services_by_route_variant))
-    for route_id, variant in missing:
+    missing = sorted({_service_key(row) for row in sheet.rows} - set(services_by_route_variant), key=str)
+    for route_id, variant, timetable_number in missing:
+        timetable = f" (timetable {timetable_number})" if timetable_number else ""
         logger.warning(
-            "No service of line %s runs the sheet's variant %s; its depot runs are left out", route_id, variant
+            "No service of line %s runs the sheet's variant %s%s; its depot runs are left out",
+            route_id,
+            variant,
+            timetable,
         )
 
 
+def _published_route_id(row: SheetRow, feed: TramFeed) -> str:
+    """The line the run is performed as (Tev. visz.), where BKK's feed has it, else the sheet's own line."""
+    return row.published_route_id if row.published_route_id in feed.routes else row.route_id
+
+
 def _link(chain: Chain, line_trips: list[Trip], feed: TramFeed, network: TramNetwork) -> RegularTripLink | None:
-    """The regular trip a pull-out leads into, or a pull-in follows: the same Forg. szám's if it meets the run,
-    else any of the line's trips that does."""
+    """The regular trip a pull-out leads into, or a pull-in follows, among the vehicle's block line's trips. The
+    first that meets the run of: the vehicle and line the run is performed as (Tev. forgsz., Tev. visz.); the same
+    Forg. szám; that line; any."""
+    meeting_row = chain.rows[-1] if chain.activity == "GF" else chain.rows[0]
     if chain.activity == "GF":
-        meeting_name, meeting_seconds = chain.rows[-1].to_name, chain.rows[-1].end_seconds
+        meeting_name, meeting_seconds = meeting_row.to_name, meeting_row.end_seconds
     else:
-        meeting_name, meeting_seconds = chain.rows[0].from_name, chain.rows[0].start_seconds
+        meeting_name, meeting_seconds = meeting_row.from_name, meeting_row.start_seconds
+
+    run_vehicle_number = meeting_row.run_vehicle_number or chain.vehicle_number
+    run_route_id = meeting_row.published_route_id
 
     def meets(trip: Trip) -> tuple[int, str, int] | None:
         trip_stops = feed.trip_stops[trip.trip_id]
@@ -165,11 +222,21 @@ def _link(chain: Chain, line_trips: list[Trip], feed: TramFeed, network: TramNet
 
         return wait, stop_id, seconds
 
-    for same_vehicle_number in (True, False):
+    def vehicle_of(trip: Trip) -> str | None:
+        block = trip.block_parts
+
+        return block[2] if block is not None else None
+
+    tiers = (
+        (True, lambda trip: vehicle_of(trip) == run_vehicle_number and trip.route_id == run_route_id),
+        (True, lambda trip: vehicle_of(trip) == chain.vehicle_number),
+        (False, lambda trip: trip.route_id == run_route_id),
+        (False, lambda trip: True),
+    )
+    for same_vehicle_number, wanted in tiers:
         candidates = []
         for trip in line_trips:
-            block = trip.block_parts
-            if same_vehicle_number and (block is None or block[2] != chain.vehicle_number):
+            if not wanted(trip):
                 continue
 
             meeting = meets(trip)

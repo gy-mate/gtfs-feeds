@@ -118,6 +118,8 @@ class BuiltDay(Base):
     sheet_version: Mapped[str]
     bkk_feed_version: Mapped[str]
     built_at: Mapped[datetime.datetime]
+    # The build logic's version (bkv.build.BUILD_VERSION): a day built with another is built again while it can be.
+    build_version: Mapped[int] = mapped_column(default=1)
 
 
 class FeedAgency(Base):

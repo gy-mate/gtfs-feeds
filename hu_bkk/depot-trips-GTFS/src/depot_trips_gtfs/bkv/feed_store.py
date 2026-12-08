@@ -91,6 +91,7 @@ class FeedStore:
         bkk_feed_version: str,
         window_start: datetime.date,
         now: datetime.datetime,
+        build_version: int = 1,
     ) -> None:
         """In one transaction: replace the processed days, add what they use, drop the days before the window and the
         shapes nothing uses any more, and merge the days into feed services again."""
@@ -123,7 +124,7 @@ class FeedStore:
 
             for day in days:
                 assert feed is not None
-                _insert_day(connection, day, feed, stops, shapes, bkk_feed_version, now)
+                _insert_day(connection, day, feed, stops, shapes, bkk_feed_version, now, build_version)
 
             dropped = connection.execute(delete(BuiltDay).where(BuiltDay.service_date < window_start)).rowcount
             if dropped:
@@ -236,6 +237,7 @@ def _chain(rows: list) -> IndexChain:
                 trip_rows[0]["published_from"],
                 trip_rows[0]["published_to"],
                 tuple(IndexStop(row["stop_id"], row["stop_lat"], row["stop_lon"], row["seconds"]) for row in trip_rows),
+                trip_rows[0]["trip_route_id"],
             )
         )
 
@@ -263,6 +265,7 @@ def _insert_day(
     shapes: Mapping[tuple[str, ...], Shape],
     bkk_feed_version: str,
     now: datetime.datetime,
+    build_version: int,
 ) -> None:
     service_date = day.sheet.day
     connection.execute(
@@ -272,6 +275,7 @@ def _insert_day(
             sheet_version=day.sheet.version,
             bkk_feed_version=bkk_feed_version,
             built_at=now,
+            build_version=build_version,
         )
     )
 
@@ -308,7 +312,7 @@ def _insert_day(
                     "trip_suffix": trip_suffix(trip.row),
                     "chain_key": chain_key,
                     "position": position,
-                    "route_id": trip.row.route_id,
+                    "route_id": trip.published_route_id,
                     "trip_headsign": stops[trip.stop_ids[trip.published_part][-1]].name if trip.published else None,
                     "block_id": _block_id(instance.service_id, trip),
                     "shape_id": shape.shape_id if shape else None,

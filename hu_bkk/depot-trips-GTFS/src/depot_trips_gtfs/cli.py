@@ -36,7 +36,9 @@ def main() -> None:
 
     review = bkv_commands.add_parser("review-paths", help="list the runs whose path needs a decision in paths.yaml")
     review.add_argument("--gtfs", type=Path, required=True, help="BKK's GTFS Schedule zip")
-    review.add_argument("--sheet", type=Path, required=True, help="BKV's Kocsiszíni menetek workbook")
+    review.add_argument(
+        "--sheet", type=Path, nargs="+", required=True, help="BKV's Kocsiszíni menetek workbooks, e.g. a day's each"
+    )
     review.add_argument("--out", type=Path, required=True, help="JSON report to write")
 
     verify = bkv_commands.add_parser(

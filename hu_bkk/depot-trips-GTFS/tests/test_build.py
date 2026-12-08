@@ -3,7 +3,7 @@ import datetime
 import pytest
 
 from depot_trips_gtfs.bkv import build
-from depot_trips_gtfs.bkv.build import days_to_process, exports_prefix_uri, list_sheets
+from depot_trips_gtfs.bkv.build import BUILD_VERSION, days_to_process, exports_prefix_uri, list_sheets
 from depot_trips_gtfs.bkv.feed_store import SheetSource
 from depot_trips_gtfs.database import BuiltDay
 
@@ -17,13 +17,16 @@ def sheet(day: datetime.date, version: str = "v1") -> SheetSource:
     return SheetSource(day, f"s3://example-public-bucket/example/export_{day}.xlsx", version)
 
 
-def built(day: datetime.date, version: str = "v1", bkk_feed_version: str = BKK_VERSION) -> BuiltDay:
+def built(
+    day: datetime.date, version: str = "v1", bkk_feed_version: str = BKK_VERSION, build_version: int = BUILD_VERSION
+) -> BuiltDay:
     return BuiltDay(
         service_date=day,
         sheet_uri=sheet(day).uri,
         sheet_version=version,
         bkk_feed_version=bkk_feed_version,
         built_at=datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC),
+        build_version=build_version,
     )
 
 
@@ -57,6 +60,16 @@ def test_a_past_day_never_built_is_built_while_bkks_feed_covers_it() -> None:
     covered, uncovered = datetime.date(2026, 12, 7), datetime.date(2026, 12, 6)
 
     assert todo([sheet(covered), sheet(uncovered)], []) == [covered]
+
+
+def test_days_built_with_older_logic_are_built_again_while_bkks_feed_covers_them() -> None:
+    yesterday, uncovered = TODAY - datetime.timedelta(days=1), datetime.date(2026, 12, 6)
+    old = BUILD_VERSION - 1
+
+    assert todo(
+        [sheet(TODAY), sheet(yesterday), sheet(uncovered)],
+        [built(TODAY, build_version=old), built(yesterday, build_version=old), built(uncovered, build_version=old)],
+    ) == [yesterday, TODAY]
 
 
 def test_days_outside_the_window_or_bkks_feed_are_left_alone() -> None:

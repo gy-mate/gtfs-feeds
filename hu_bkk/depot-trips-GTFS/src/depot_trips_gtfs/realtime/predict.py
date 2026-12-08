@@ -37,6 +37,8 @@ class IndexTrip:
     published_from: int | None
     published_to: int | None
     stops: tuple[IndexStop, ...]
+    # The line the trip is published under, where it differs from its chain's.
+    route_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -244,7 +246,7 @@ def _add_trip_update(
     entity.id = f"{trip.trip_id}-{service_day:%Y%m%d}"
     update = entity.trip_update
     update.trip.trip_id = trip.trip_id
-    update.trip.route_id = chain.route_id
+    update.trip.route_id = trip.route_id or chain.route_id
     update.trip.start_date = f"{service_day:%Y%m%d}"
     update.trip.schedule_relationship = gtfs_realtime_pb2.TripDescriptor.SCHEDULED
     update.vehicle.id = prediction.vehicle.vehicle_id
