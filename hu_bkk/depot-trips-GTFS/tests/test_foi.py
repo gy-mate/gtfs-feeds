@@ -1,6 +1,7 @@
 import datetime
 import io
 import logging
+import zipfile
 from collections.abc import Callable
 from email.message import EmailMessage
 
@@ -44,10 +45,11 @@ def request(token: str, first: datetime.date, last: datetime.date, replied: bool
     )
 
 
-def export_workbook() -> bytes:
+def export_workbook(reference_day: datetime.date = datetime.date(2026, 11, 17)) -> bytes:
     workbook = openpyxl.Workbook()
     sheet = workbook.active
     assert sheet is not None
+    sheet.append([f"Referencia nap dátuma: {reference_day:%Y.%m.%d}"])
     sheet.append(HEADER)
     sheet.append(["3010", "K1", "HP", "12", "GF", "04:31", "04:52", "F01399", "Hungária", "F01507", "Közvágóhíd", "I"])
     sheet.append(["3010", "K1", "HP", "12", "FG", "23:40", "00:05", "F01507", "Közvágóhíd", "F01399", "Hungária", "N"])
@@ -295,7 +297,7 @@ def test_replies_are_recorded_archived_and_forwarded_once() -> None:
     requests.ingest_inbox()
     requests.forward_pending()
 
-    export_uri = "s3://example-public-bucket/example/export_2026-11-17_2026-12-16.xlsx"
+    export_uri = "s3://example-public-bucket/example/export_2026-11-17.xlsx"
     assert [mail.verdict for mail in store.mail()] == [
         "no_attachment",
         "invalid_export",
@@ -303,7 +305,8 @@ def test_replies_are_recorded_archived_and_forwarded_once() -> None:
         "unknown_recipient",
     ]
     assert list(services.archived) == [export_uri]
-    assert store.requests()[0].export_uri == export_uri
+    assert store.requests()[0].export_uris == [export_uri]
+    assert store.requests()[0].sheet_days == [day(11, 17)]
     assert store.requests()[0].replied_at == datetime.datetime(2026, 12, 1, 9, 0, tzinfo=datetime.UTC)
 
     forwarded = services.sent
@@ -319,6 +322,68 @@ def test_replies_are_recorded_archived_and_forwarded_once() -> None:
     assert len(attached) == 1
     note = forwarded[3].get_body(("plain",))
     assert note is not None and "zzz999@bkv.gy-mate.hu" in note.get_content()
+
+
+def zipped(*members: tuple[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("Kocsiszíni menetek/", b"")
+        for name, payload in members:
+            archive.writestr(name, payload)
+
+    return buffer.getvalue()
+
+
+def reply_with(attachment: tuple[str, bytes]) -> tuple[MemoryFoiStore, Services]:
+    store = MemoryFoiStore()
+    store.save(request("abc123", day(11, 17), day(11, 18)))
+    services = Services({"s3://example-mail-bucket/example/inbox/1": received("abc123@bkv.gy-mate.hu", attachment)})
+    requests = foi_requests(store, services)
+    requests.ingest_inbox()
+    requests.forward_pending()
+
+    return store, services
+
+
+def test_a_zip_of_day_sheets_is_archived_one_sheet_per_day() -> None:
+    store, services = reply_with(
+        (
+            "Kocsiszíni menetek.zip",
+            zipped(
+                ("Kocsiszíni menetek/Menetrendek_2026.11.17.xlsx", export_workbook(day(11, 17))),
+                ("Kocsiszíni menetek/Menetrendek_2026.11.18.xlsx", export_workbook(day(11, 18))),
+                ("__MACOSX/Kocsiszíni menetek/._Menetrendek_2026.11.18.xlsx", b"resource fork"),
+            ),
+        )
+    )
+
+    [answered] = store.requests()
+    assert store.mail()[0].verdict == "valid_export"
+    assert sorted(services.archived) == [
+        "s3://example-public-bucket/example/export_2026-11-17.xlsx",
+        "s3://example-public-bucket/example/export_2026-11-18.xlsx",
+    ]
+    assert answered.sheet_days == [day(11, 17), day(11, 18)]
+    assert answered.replied_at is not None
+    note = services.sent[0].get_body(("plain",))
+    assert note is not None
+    assert "Its 2 sheets (2026-11-17 – 2026-11-18) were archived under s3://example-public-bucket/example/." in (
+        note.get_content()
+    )
+
+
+def test_a_zip_of_broken_sheets_is_an_invalid_export() -> None:
+    store, services = reply_with(("menetek.zip", zipped(("menetek/hibas.xlsx", b"not a workbook"))))
+
+    assert store.mail()[0].verdict == "invalid_export"
+    assert services.archived == {}
+    assert store.requests()[0].replied_at is None
+
+
+def test_a_zip_without_sheets_has_no_attachment() -> None:
+    store, _ = reply_with(("iratok.zip", zipped(("iratok/level.pdf", b"%PDF"))))
+
+    assert store.mail()[0].verdict == "no_attachment"
 
 
 def test_the_first_request_goes_from_a_new_address_with_a_copy_to_the_owner() -> None:

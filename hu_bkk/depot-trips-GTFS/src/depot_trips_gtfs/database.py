@@ -7,7 +7,7 @@ from typing import Literal
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import URL, DateTime, Engine, ForeignKey, Index, String, Text, create_engine, text
+from sqlalchemy import URL, Date, DateTime, Engine, ForeignKey, Index, String, Text, create_engine, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -19,7 +19,11 @@ type MailVerdict = Literal["valid_export", "invalid_export", "no_attachment", "u
 
 
 class Base(DeclarativeBase):
-    type_annotation_map = {datetime.datetime: DateTime(timezone=True), list[str]: ARRAY(Text)}
+    type_annotation_map = {
+        datetime.datetime: DateTime(timezone=True),
+        list[str]: ARRAY(Text),
+        list[datetime.date]: ARRAY(Date),
+    }
 
 
 class FoiRequest(Base):
@@ -37,7 +41,9 @@ class FoiRequest(Base):
     sent_at: Mapped[datetime.datetime | None]
     ses_message_id: Mapped[str | None]
     replied_at: Mapped[datetime.datetime | None]
-    export_uri: Mapped[str | None]
+    # The sheets its replies brought, one per day, and those days.
+    export_uris: Mapped[list[str]] = mapped_column(default=list)
+    sheet_days: Mapped[list[datetime.date]] = mapped_column(default=list)
 
 
 class ReceivedMail(Base):

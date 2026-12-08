@@ -60,9 +60,10 @@ The settings named here in capitals are in `.env` (see [`.env.example`](.env.exa
     never on a later day than that.
   - **The thanks:** each request thanks BKV for the previous reply, "gyors" if it came within 10 days.
 - **The replies.** SES stores every mail to the subdomain under `s3://$MAIL_BUCKET/$FOI_INBOX_PREFIX`, and the app
-  forwards each to `$MAIL_OWNER`, with the original attached. A valid export is archived as
-  `s3://$PUBLIC_BUCKET/$FOI_EXPORT_KEY`. A reply whose attachments aren't valid, or no valid reply 35 days after a
-  request, is reported as an error until a valid one comes.
+  forwards each to `$MAIL_OWNER`, with the original attached. Its sheets come as `.xlsx` attachments, or inside a
+  `.zip` (BKV sends one sheet per day). Each valid sheet is archived as `s3://$PUBLIC_BUCKET/$FOI_EXPORT_KEY`, under
+  its own reference day; a sheet sent again for the same day replaces the earlier one. A reply whose sheets aren't
+  valid, or no valid reply 35 days after a request, is reported as an error until a valid one comes.
 - **State.** The requests and the mail they received are kept in the app's PostgreSQL.
 - **Dry run.** While `MAIL_DRY_RUN` is `true`, nothing is sent: each mail the app would send (requests, forwards,
   error mail) is saved whole as an `.eml` under `s3://$PRIVATE_BUCKET/$MAIL_DRY_RUN_PREFIX`, to open in a mail app,

@@ -15,18 +15,19 @@ import secrets
 import string
 import tempfile
 import time
+import zipfile
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from email.headerregistry import Address
 from email.message import EmailMessage
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, select
 
 from depot_trips_gtfs import mail, storage
-from depot_trips_gtfs.bkv.sheet import read_runs
+from depot_trips_gtfs.bkv.sheet import read_sheet
 from depot_trips_gtfs.bkv.workdays import working_day_after, working_day_before
 from depot_trips_gtfs.database import (
     FoiRequest,
@@ -42,6 +43,10 @@ from depot_trips_gtfs.notify import utc_now
 logger = logging.getLogger(__name__)
 
 EXPORT_SUFFIX = ".xlsx"
+ZIP_SUFFIX = ".zip"
+# Caps on what a ZIP reply may unpack to.
+MOST_ZIPPED_WORKBOOKS = 100
+LARGEST_ZIPPED_WORKBOOK_BYTES = 50 * 1024 * 1024
 
 FIRST_PERIOD_DAYS = 30
 NEXT_PERIOD_DAYS = 15
@@ -144,7 +149,8 @@ def may_go_from(answered: FoiRequest) -> datetime.datetime:
     """The first moment the request after this answered one may go: DUE_WORKING_DAYS before its sheets run out, and
     not too soon after its reply."""
     assert answered.sent_at is not None and answered.replied_at is not None
-    due = _midnight(working_day_before(answered.last_day, DUE_WORKING_DAYS))
+    sheets_end = max(answered.sheet_days) if answered.sheet_days else answered.last_day
+    due = _midnight(working_day_before(sheets_end, DUE_WORKING_DAYS))
 
     replied = answered.replied_at.astimezone(LOCAL_TIMEZONE)
     if answered.replied_at - answered.sent_at <= FAST_REPLY_WITHIN:
@@ -495,46 +501,120 @@ class FoiRequests:
         if request is None:
             return "unknown_recipient"
 
-        exports = [
-            (part.get_filename() or "", part.get_payload(decode=True))
-            for part in message.walk()
-            if (part.get_filename() or "").lower().endswith(EXPORT_SUFFIX)
-        ]
-        if not exports:
+        workbooks = _workbooks(message, received.s3_uri)
+        if not workbooks:
             return "no_attachment"
 
-        for name, payload in exports:
-            problem = _export_problem(payload) if isinstance(payload, bytes) else "empty attachment"
-            if problem is not None:
-                logger.warning("%s in %s isn't a valid export: %s", name, received.s3_uri, problem)
+        archived_days = []
+        for name, payload in workbooks:
+            try:
+                sheet_day = _sheet_day(payload)
+            except Exception as error:
+                logger.warning("%s in %s isn't a valid export: %s", name, received.s3_uri, error)
                 continue
 
-            assert isinstance(payload, bytes)
-            export_key = os.environ["FOI_EXPORT_KEY"].format(
-                first=request.first_day.isoformat(), last=request.last_day.isoformat()
+            uri = export_uri(sheet_day)
+            self.services.archive(payload, uri)
+            archived_days.append(sheet_day)
+            request.export_uris = sorted({*(request.export_uris or []), uri})
+            logger.info("Archived %s as %s", name, uri)
+
+        if not archived_days:
+            return "invalid_export"
+
+        request.sheet_days = sorted({*(request.sheet_days or []), *archived_days})
+        request.replied_at = request.replied_at or received.received_at
+        self.store.save(request)
+
+        missing = _missing_days(request)
+        if missing:
+            logger.warning(
+                "The replies to %s have no sheet for %s", address_of(request.token), ", ".join(map(str, missing))
             )
-            export_uri = f"s3://{os.environ['PUBLIC_BUCKET']}/{export_key}"
-            self.services.archive(payload, export_uri)
-            request.export_uri = export_uri
-            request.replied_at = request.replied_at or received.received_at
-            self.store.save(request)
-            logger.info("Archived %s as %s", name, export_uri)
 
-            return "valid_export"
-
-        return "invalid_export"
+        return "valid_export"
 
 
-def _export_problem(payload: bytes) -> str | None:
+def export_uri(day: datetime.date) -> str:
+    """Where a day's sheet is archived, in the public bucket."""
+    return f"s3://{os.environ['PUBLIC_BUCKET']}/{os.environ['FOI_EXPORT_KEY'].format(day=day.isoformat())}"
+
+
+def _workbooks(message: EmailMessage, uri: str) -> list[tuple[str, bytes]]:
+    """The .xlsx attachments, and the .xlsx files inside .zip attachments, each with its name."""
+    workbooks = []
+    for part in message.walk():
+        name = part.get_filename() or ""
+        payload = part.get_payload(decode=True)
+        if not isinstance(payload, bytes):
+            continue
+
+        if name.lower().endswith(EXPORT_SUFFIX):
+            workbooks.append((name, payload))
+        elif name.lower().endswith(ZIP_SUFFIX):
+            workbooks.extend(_zipped_workbooks(name, payload, uri))
+
+    return workbooks
+
+
+def _zipped_workbooks(name: str, payload: bytes, uri: str) -> list[tuple[str, bytes]]:
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(payload))
+    except zipfile.BadZipFile as error:
+        logger.warning("%s in %s isn't a readable ZIP: %s", name, uri, error)
+
+        return []
+
+    members = [
+        member
+        for member in archive.infolist()
+        if not member.is_dir()
+        and member.filename.lower().endswith(EXPORT_SUFFIX)
+        and not member.filename.startswith("__MACOSX/")
+        and not PurePosixPath(member.filename).name.startswith("._")
+    ]
+    if len(members) > MOST_ZIPPED_WORKBOOKS:
+        logger.warning("%s in %s has %d workbooks; taking the first %d", name, uri, len(members), MOST_ZIPPED_WORKBOOKS)
+        members = members[:MOST_ZIPPED_WORKBOOKS]
+
+    workbooks = []
+    for member in members:
+        member_name = f"{name}/{member.filename}"
+        # Read with a cap, whatever the ZIP's header claims, so a zip bomb can't fill the memory.
+        with archive.open(member) as file:
+            data = file.read(LARGEST_ZIPPED_WORKBOOK_BYTES + 1)
+
+        if len(data) > LARGEST_ZIPPED_WORKBOOK_BYTES:
+            logger.warning("%s in %s is over %d bytes; leaving it out", member_name, uri, LARGEST_ZIPPED_WORKBOOK_BYTES)
+            continue
+
+        workbooks.append((member_name, data))
+
+    return workbooks
+
+
+def _sheet_day(payload: bytes) -> datetime.date:
+    """The reference day of a sheet with runs. Raises an exception saying what is wrong with it otherwise."""
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "export.xlsx"
         path.write_bytes(payload)
-        try:
-            read_runs(path)
-        except Exception as error:
-            return str(error) or type(error).__name__
+        sheet = read_sheet(path)
 
-    return None
+    if not sheet.rows:
+        raise ValueError("The worksheets have no GF or FG runs")
+
+    return sheet.reference_date
+
+
+def _missing_days(request: FoiRequest) -> list[datetime.date]:
+    have = set(request.sheet_days or [])
+    days = (request.last_day - request.first_day).days + 1
+
+    return [
+        day
+        for day in (request.first_day + datetime.timedelta(days=offset) for offset in range(days))
+        if day not in have
+    ]
 
 
 def _forwarding_note(received: ReceivedMail, request: FoiRequest | None) -> str:
@@ -542,14 +622,26 @@ def _forwarding_note(received: ReceivedMail, request: FoiRequest | None) -> str:
         return "No FOI request was sent from this address."
 
     verdicts = {
-        "valid_export": f"Its export was archived as {request.export_uri}.",
-        "invalid_export": "Its .xlsx attachments aren't valid exports of the depot runs.",
-        "no_attachment": "It has no .xlsx attachment.",
+        "valid_export": _archived_note(request),
+        "invalid_export": "Its .xlsx files aren't valid exports of the depot runs.",
+        "no_attachment": "It has no .xlsx file, attached or zipped.",
     }
 
     return (
         f"Reply to the FOI request for {request.first_day} – {request.last_day}. {verdicts.get(received.verdict, '')}"
     )
+
+
+def _archived_note(request: FoiRequest) -> str:
+    days = request.sheet_days or []
+    if not days:
+        return ""
+
+    folder = export_uri(days[0]).rsplit("/", 1)[0] + "/"
+    note = f"Its {len(days)} sheets ({days[0]} – {days[-1]}) were archived under {folder}."
+    missing = _missing_days(request)
+
+    return f"{note} No sheet came for {', '.join(map(str, missing))}." if missing else note
 
 
 def _waiting_reason(sent: Sequence[FoiRequest], coverage: tuple[datetime.date, datetime.date]) -> str:
