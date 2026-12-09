@@ -26,4 +26,4 @@ apply() {
 # The database first: the app's pods keep their error episodes in memory if it isn't there when they start.
 apply 00-namespace 05-cluster-issuer 10-secret 15-postgres
 kubectl -n depot-trips-gtfs rollout status statefulset/depot-trips-gtfs-db --timeout=300s
-apply 20-cronjob-build 25-cronjob-foi 26-cronjob-db-backup 30-realtime 40-ingress
+apply 20-cronjob-build 25-cronjob-foi 26-cronjob-db-backup 27-cronjob-prune-passed-stops 30-realtime 40-ingress

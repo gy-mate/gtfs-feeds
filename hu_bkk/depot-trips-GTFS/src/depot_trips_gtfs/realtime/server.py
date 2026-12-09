@@ -5,7 +5,7 @@ import contextlib
 import datetime
 import logging
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
-from depot_trips_gtfs.realtime.predict import IndexChain, Predictor, read_operator_feeds
+from depot_trips_gtfs.realtime.predict import IndexChain, PassedStop, Predictor, read_operator_feeds
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,16 @@ class ChainSource(Protocol):
         ...
 
 
+class PassedStopsStore(Protocol):
+    def load(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], dict[int, int]]:
+        """The passed stops of the service days from first to last: (day, trip_id) → stop index → Unix time."""
+        ...
+
+    def record(self, stops: Sequence[PassedStop]) -> None:
+        """Keeps the stops' first measurement."""
+        ...
+
+
 @dataclass(frozen=True)
 class RealtimeConfig:
     trip_updates_url: str
@@ -45,6 +55,8 @@ class RealtimeConfig:
     timezone: str
     refresh_seconds: int = 10
     index_check_seconds: int = 300
+    # Where passed stops outlive a restart; without one, they are kept in memory only.
+    passed_stops: PassedStopsStore | None = None
 
 
 class FeedState:
@@ -54,6 +66,8 @@ class FeedState:
         # The chains' version and the service day they were loaded around.
         self.index_version: tuple[str, datetime.date] | None = None
         self.index_checked = 0.0
+        # Yesterday's and today's passed stops; the store's older days are pruned by `BKV prune-passed-stops`.
+        self.passed: dict[tuple[datetime.date, str], dict[int, int]] = {}
         self.feed = b""
         self.feed_text = ""
         self.updated = 0.0
@@ -80,11 +94,25 @@ class FeedState:
 
         operator = read_operator_feeds(trip_updates.content, vehicle_positions.content)
         assert self.predictor is not None
-        message = self.predictor.trip_updates(operator, int(time.time()))
+        refresh = self.predictor.trip_updates(operator, int(time.time()), self.passed)
+        for stop in refresh.newly_passed:
+            self.passed.setdefault((stop.service_date, stop.trip_id), {})[stop.stop_index] = stop.passed_at
+        await asyncio.to_thread(self._keep_passed_stops, refresh.newly_passed)
 
-        self.feed = message.SerializeToString()
-        self.feed_text = text_format.MessageToString(message, as_utf8=True)
+        self.feed = refresh.message.SerializeToString()
+        self.feed_text = text_format.MessageToString(refresh.message, as_utf8=True)
         self.updated = time.monotonic()
+
+    def _keep_passed_stops(self, newly_passed: list[PassedStop]) -> None:
+        """Writes the newly passed stops to the store; while it can't be written, they stay in memory only."""
+        store = self.config.passed_stops
+        if store is None:
+            return
+
+        try:
+            store.record(newly_passed)
+        except Exception:
+            logger.exception("Keeping the passed stops in the database failed; they stay in memory")
 
     def _reload_index_if_changed(self) -> None:
         """Load yesterday's to tomorrow's chains when they changed or the day did; while the source can't be read,
@@ -98,6 +126,8 @@ class FeedState:
 
             one_day = datetime.timedelta(days=1)
             chains = self.config.chain_source.chains(today - one_day, today + one_day)
+            store = self.config.passed_stops
+            stored = store.load(today - one_day, today) if store is not None else {}
         except Exception:
             if self.predictor is None:
                 raise
@@ -106,6 +136,11 @@ class FeedState:
 
             return
 
+        # Only yesterday's and today's runs are predicted or listed: older days are forgotten. What the store holds
+        # joins what this process measured; a stop's first time stands.
+        self.passed = {key: stops for key, stops in self.passed.items() if key[0] >= today - one_day}
+        for key, stops in stored.items():
+            self.passed[key] = {**stops, **self.passed.get(key, {})}
         self.predictor = Predictor(chains, self.config.timezone)
         self.index_version = version
         logger.info("Loaded the depot trips' chains %s (%d chains)", version[0], len(chains))

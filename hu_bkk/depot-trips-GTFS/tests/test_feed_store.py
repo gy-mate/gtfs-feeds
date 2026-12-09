@@ -1,10 +1,12 @@
 import datetime
 
-from sqlalchemy import Engine, select
+from alembic import command
+from sqlalchemy import Engine, select, text
 
 from depot_trips_gtfs.bkv.feed_store import (
     BkkRows,
     DatabaseChainSource,
+    DatabasePassedStops,
     FeedStore,
     ProcessedDay,
     SheetSource,
@@ -12,8 +14,9 @@ from depot_trips_gtfs.bkv.feed_store import (
 )
 from depot_trips_gtfs.bkv.schedule import ChainOnService, RegularTripLink, RunTrip, trip_suffix
 from depot_trips_gtfs.bkv.sheet import Chain, SheetRow
-from depot_trips_gtfs.database import FeedShape, upgrade
+from depot_trips_gtfs.database import FeedShape, alembic_config, upgrade
 from depot_trips_gtfs.gtfs import ShapePoint, Stop, TramFeed, Trip
+from depot_trips_gtfs.realtime.predict import PassedStop
 from depot_trips_gtfs.shapes import Shape
 
 NOW = datetime.datetime(2026, 12, 8, 18, 51, tzinfo=datetime.UTC)
@@ -228,3 +231,51 @@ def test_an_unchanged_feed_has_the_same_hash(postgres_engine: Engine) -> None:
     store.record_export("v", sha256, NOW)
 
     assert store.last_export_sha256() == sha256 == content_sha256(store.files(FEED_INFO))
+
+
+def test_passed_stops_outlive_the_process_and_keep_their_first_time(postgres_engine: Engine) -> None:
+    upgrade(postgres_engine)
+    store = DatabasePassedStops(postgres_engine)
+    day = datetime.date(2026, 12, 9)
+    first, later = 1_796_847_000, 1_796_847_090
+
+    store.record([PassedStop(day, "RUN", 0, first), PassedStop(day, "RUN", 1, later)])
+    store.record([PassedStop(day, "RUN", 0, later)])
+
+    assert store.load(day, day) == {(day, "RUN"): {0: first, 1: later}}
+
+
+def test_passed_stops_of_old_days_are_forgotten(postgres_engine: Engine) -> None:
+    upgrade(postgres_engine)
+    store = DatabasePassedStops(postgres_engine)
+    old, kept = datetime.date(2026, 12, 6), datetime.date(2026, 12, 7)
+    store.record([PassedStop(old, "RUN", 0, 1_796_600_000), PassedStop(kept, "RUN", 0, 1_796_700_000)])
+
+    deleted = store.prune(kept)
+
+    assert deleted == 1
+    assert list(store.load(old, kept)) == [(kept, "RUN")]
+
+
+def test_the_feeds_tables_and_views_follow_their_schema_to_gtfs_schedule(postgres_engine: Engine) -> None:
+    day = datetime.date(2026, 12, 9)
+    store = loaded(postgres_engine, pull_out(day))
+    migrate(postgres_engine, command.downgrade, "0006")
+    with postgres_engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM gtfs.stop_times_txt")) == 2
+
+    upgrade(postgres_engine)
+
+    [chain] = DatabaseChainSource(postgres_engine).chains(day, day)
+    assert [stop.stop_id for stop in chain.trips[0].stops] == ["F00001", *SEQUENCE]
+    assert len(store.files(FEED_INFO)["stop_times.txt"][1]) == 2
+    with postgres_engine.connect() as connection:
+        schemas = connection.scalars(text("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'gtfs%' ORDER BY 1"))
+        assert list(schemas) == ["gtfs_realtime", "gtfs_schedule"]
+
+
+def migrate(engine: Engine, step, revision: str) -> None:
+    with engine.begin() as connection:
+        config = alembic_config()
+        config.attributes["connection"] = connection
+        step(config, revision)

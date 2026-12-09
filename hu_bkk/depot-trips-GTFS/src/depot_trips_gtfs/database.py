@@ -31,7 +31,9 @@ MIGRATION_LOCK_KEY = 4_220_261_116
 # The FOI requests and the mail they receive; the app's error episodes stay in public.
 MAIL_SCHEMA = "mail"
 # The depot feed, one service day at a time, and the views the zip and the realtime updates are made from.
-GTFS_SCHEMA = "gtfs"
+GTFS_SCHEMA = "gtfs_schedule"
+# What the realtime server observes: when the depot runs' vehicles passed their stops.
+GTFS_REALTIME_SCHEMA = "gtfs_realtime"
 
 type MailVerdict = Literal["valid_export", "invalid_export", "no_attachment", "unknown_recipient"]
 
@@ -269,6 +271,20 @@ class FeedExport(Base):
     made_at: Mapped[datetime.datetime]
     feed_version: Mapped[str]
     content_sha256: Mapped[str]
+
+
+class RealtimePassedStop(Base):
+    """When a depot run's vehicle passed one of its stops, as the realtime server first measured it."""
+
+    __tablename__ = "passed_stops"
+    __table_args__ = {"schema": GTFS_REALTIME_SCHEMA}
+
+    service_date: Mapped[datetime.date] = mapped_column(primary_key=True)
+    # The feed's trip_id.
+    trip_id: Mapped[str] = mapped_column(primary_key=True)
+    # The stop's index among all of the trip's stops, those passengers can't use included.
+    stop_index: Mapped[int] = mapped_column(primary_key=True)
+    passed_at: Mapped[datetime.datetime]
 
 
 def engine_from_environment() -> Engine | None:
