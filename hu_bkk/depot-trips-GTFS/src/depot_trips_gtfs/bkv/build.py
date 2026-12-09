@@ -45,7 +45,8 @@ ROLLING_PAST_DAYS = 30
 # Raised whenever the build makes a day's trips differently, so the days BKK's feed still covers are built again.
 # 2: paths chosen by the sheets' route lengths; runs under the line they run as; services by MR száma.
 # 3: runs to and from line 23's and line 1's termini (011491, 011575) take those termini's own stops.
-BUILD_VERSION = 3
+# 4: each run published once a day, on its vehicle's service, where several of the day's services match it.
+BUILD_VERSION = 4
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244

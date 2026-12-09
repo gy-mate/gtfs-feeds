@@ -111,8 +111,16 @@ def chains_on_services(
 
             resolved.append(resolution.stop_ids)
 
+        links = {
+            service_id: _link(chain, trips_by_line.get((service_id, chain.route_id), []), feed, network)
+            for service_id in services
+        }
+        if running is not None:
+            # All of them run on the day, but the run happens once: on its vehicle's service.
+            services = [_service_of_the_run(chain, links)]
+
         for service_id in services:
-            link = _link(chain, trips_by_line.get((service_id, chain.route_id), []), feed, network)
+            link = links[service_id]
             instance = ChainOnService(service_id, chain, link)
             for row, stop_ids in zip(rows, resolved, strict=True):
                 if stop_ids is None:
@@ -139,6 +147,21 @@ def chains_on_services(
     _log_variants_without_services(sheet, services_by_route_variant)
 
     return instances
+
+
+def _service_of_the_run(chain: Chain, links: dict[str, RegularTripLink | None]) -> str:
+    """Of the services running on one day, the one a chain's run belongs to: where its own vehicle meets it, else where
+    any of the line's vehicles does, else the first; among equals, where the meeting is nearest in time."""
+    meeting_seconds = chain.rows[-1].end_seconds if chain.activity == "GF" else chain.rows[0].start_seconds
+
+    def rank(service_id: str) -> tuple[int, int, str]:
+        link = links[service_id]
+        if link is None:
+            return 2, 0, service_id
+
+        return (0 if link.same_vehicle_number else 1), abs(link.scheduled_seconds - meeting_seconds), service_id
+
+    return min(links, key=rank)
 
 
 def run_ends(row: SheetRow) -> RunEnds:

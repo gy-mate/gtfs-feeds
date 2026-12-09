@@ -7,7 +7,8 @@ from array import array
 
 import openpyxl
 
-from depot_trips_gtfs.bkv.schedule import _link, _published_route_id, _services_by_route_variant
+from depot_trips_gtfs.bkv.depots import PublishingRules
+from depot_trips_gtfs.bkv.schedule import _link, _published_route_id, _services_by_route_variant, chains_on_services
 from depot_trips_gtfs.bkv.sheet import Chain, DepotSheet, SheetRow, read_sheet
 from depot_trips_gtfs.gtfs import Stop, TramFeed, Trip, TripStops
 from depot_trips_gtfs.paths import Override, PathFinder, RunEnds, TramNetwork
@@ -242,3 +243,67 @@ def test_a_pull_in_follows_the_trip_of_the_line_it_runs_as() -> None:
     link = _link(Chain("FG", "3040", "5", [row]), [line_4, line_6], trips_feed, network)
 
     assert link is not None and link.trip_id == "L6"
+
+
+PULL_OUT_END = 5 * 3600
+SERVICE_1, SERVICE_2 = "D21718AHCOE-0011", "D21718AHCOE-0021"
+
+
+def services_of_a_pull_out(first_trips: dict[str, tuple[str, str, int]]) -> list[tuple[str, bool]]:
+    """The services vehicle 5's pull-out to D is published on, when both services sharing its timetable run on the
+    day; `first_trips` holds each vehicle's first trip from D: trip_id → (service_id, Forg. szám, minutes later)."""
+    trips = {
+        "W": (
+            Trip("W", "3040", SERVICE_1, "D21718_3040_7_1", "", "", ""),
+            trip_stops(("A", "B", "D"), [0, 120, 240], [0, 500, 1000]),
+        )
+    }
+    for trip_id, (service_id, vehicle, minutes) in first_trips.items():
+        start = PULL_OUT_END + minutes * 60
+        trips[trip_id] = (
+            Trip(trip_id, "3040", service_id, f"D21718_3040_{vehicle}_1", "", "", ""),
+            trip_stops(("D", "B", "A"), [start, start + 120, start + 240], [0, 500, 1000]),
+        )
+    trips_feed = TramFeed(
+        stops=dict(STOPS),
+        routes={"3040": "4"},
+        trips={trip_id: trip for trip_id, (trip, _) in trips.items()},
+        trip_stops={trip_id: stops for trip_id, (_, stops) in trips.items()},
+        service_dates={},
+    )
+    network = TramNetwork(trips_feed, {"DEP": "G"}, [GATE], {"G": ("A",)})
+    pull_out = sheet_row(
+        activity="GF",
+        from_code="DEP",
+        from_name="Depot",
+        to_code="D",
+        to_name="D stop",
+        start_seconds=PULL_OUT_END - 600,
+        end_seconds=PULL_OUT_END,
+        timetable_number="D21718",
+    )
+    rules = PublishingRules(frozenset({"G"}), {}, frozenset())
+
+    chains = chains_on_services(
+        DepotSheet(datetime.date(2026, 12, 24), [pull_out]),
+        trips_feed,
+        network,
+        PathFinder(network, {}),
+        rules,
+        running={SERVICE_1, SERVICE_2},
+    )
+
+    return [(chain.service_id, chain.link is not None and chain.link.same_vehicle_number) for chain in chains]
+
+
+def test_a_run_goes_once_on_the_days_service_its_vehicle_is_on() -> None:
+    # Both services match the run's timetable and run on the day, but only the first has vehicle 5.
+    first_trips = {"V5": (SERVICE_1, "5", 1), "V6": (SERVICE_2, "6", 2)}
+
+    assert services_of_a_pull_out(first_trips) == [(SERVICE_1, True)]
+
+
+def test_a_vehicle_on_two_of_the_days_services_takes_the_run_on_the_one_it_meets_first() -> None:
+    first_trips = {"V5a": (SERVICE_1, "5", 9), "V5b": (SERVICE_2, "5", 1)}
+
+    assert services_of_a_pull_out(first_trips) == [(SERVICE_2, True)]
