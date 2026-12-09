@@ -49,6 +49,11 @@ vehicle's position along its depot runs. A pull-out follows the position of the 
 trip the run leads into. Layovers absorb delays between runs. The server reads yesterday's to tomorrow's runs from
 the database's `gtfs_schedule.realtime_trip_stops` view, so its trip IDs are always the zip's.
 
+Vehicles are placed from two sources every 10 s, the fresher report of each vehicle winning: BKK's GTFS-RT
+VehiclePositions, and [Futár](https://opendata.bkk.hu/docs/futar-openapi.yaml)'s `vehicles-for-location`. Futár also
+has the trams without a trip, which VehiclePositions mostly leaves out, so a pull-in keeps its tram after the last
+regular trip. Either source may be down; the other then places the vehicles alone.
+
 A stop counts as passed once the vehicle reaches it, and is timed by the delay measured then. Updates list a run's
 passed stops with those times (uncertainty 0) before its predicted ones, and a run whose last published stop is
 passed stays in the feed for 4 hours with its passed stops only, as BKK's feed keeps finished trips (for about an
@@ -267,8 +272,8 @@ Follow these steps in order, running the commands from this folder. Whenever a s
     > subdomain and the app forwards every received mail to me.
 
     Once granted, the console's *Account dashboard* no longer shows the sandbox box.
-14. **BKK → `BKK_API_KEY`**: the key the realtime server reads BKK's feeds with. Register at
-    [opendata.bkk.hu](https://opendata.bkk.hu) and create one there.
+14. **BKK → `BKK_API_KEY`**: the key the realtime server reads BKK's feeds and Futár's vehicle positions with.
+    Register at [opendata.bkk.hu](https://opendata.bkk.hu) and create one there.
 15. **Database → `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`**: values you choose once, e.g. `depot_trips`,
     the output of `openssl rand -hex 24`, and `depot_trips`. The cluster creates the database with them (step 18). For
     local runs against it, also set `POSTGRES_HOST` to `TF_VAR_hostname`'s value (`POSTGRES_PORT` stays `5432`), and

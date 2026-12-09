@@ -15,7 +15,7 @@ the feed for FINISHED_RUN_SECONDS, with its passed stops only.
 
 import datetime
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
@@ -75,6 +75,8 @@ class OperatorVehicle:
     trip_id: str
     lat: float
     lon: float
+    # When the position was reported (Unix time; 0 where the source doesn't say).
+    seen_at: int = 0
 
 
 @dataclass(frozen=True)
@@ -113,11 +115,16 @@ class Refresh:
     newly_passed: list[PassedStop] = field(default_factory=list)
 
 
-def read_operator_feeds(trip_updates: bytes, vehicle_positions: bytes) -> OperatorFeeds:
+def read_operator_feeds(
+    trip_updates: bytes, vehicle_positions: bytes | None, futar_vehicles: Sequence[OperatorVehicle] = ()
+) -> OperatorFeeds:
+    """The operator's predictions and vehicles: positions from GTFS-RT's VehiclePositions and Futár's, the freshest
+    report of each vehicle kept, as either may lack vehicles (Futár has the trams without a trip) or be down."""
     updates = gtfs_realtime_pb2.FeedMessage()
     updates.ParseFromString(trip_updates)
     positions = gtfs_realtime_pb2.FeedMessage()
-    positions.ParseFromString(vehicle_positions)
+    if vehicle_positions is not None:
+        positions.ParseFromString(vehicle_positions)
 
     last_stop_arrival, vehicle_of_trip = {}, {}
     for entity in updates.entity:
@@ -131,20 +138,25 @@ def read_operator_feeds(trip_updates: bytes, vehicle_positions: bytes) -> Operat
         if update.stop_time_update and update.stop_time_update[-1].arrival.time:
             last_stop_arrival[trip_id] = update.stop_time_update[-1].arrival.time
 
-    vehicles = {}
-    for entity in positions.entity:
-        if not entity.HasField("vehicle"):
-            continue
-
-        position = entity.vehicle
-        vehicle = OperatorVehicle(
-            vehicle_id=position.vehicle.id,
-            label=position.vehicle.label,
-            trip_id=position.trip.trip_id,
-            lat=position.position.latitude,
-            lon=position.position.longitude,
+    reported = [
+        OperatorVehicle(
+            vehicle_id=entity.vehicle.vehicle.id,
+            label=entity.vehicle.vehicle.label,
+            trip_id=entity.vehicle.trip.trip_id,
+            lat=entity.vehicle.position.latitude,
+            lon=entity.vehicle.position.longitude,
+            seen_at=entity.vehicle.timestamp,
         )
-        vehicles[vehicle.vehicle_id] = vehicle
+        for entity in positions.entity
+        if entity.HasField("vehicle")
+    ]
+    vehicles: dict[str, OperatorVehicle] = {}
+    for vehicle in [*reported, *futar_vehicles]:
+        known = vehicles.get(vehicle.vehicle_id)
+        if known is None or vehicle.seen_at > known.seen_at:
+            vehicles[vehicle.vehicle_id] = vehicle
+
+    for vehicle in vehicles.values():
         if vehicle.trip_id:
             vehicle_of_trip.setdefault(vehicle.trip_id, vehicle.vehicle_id)
 

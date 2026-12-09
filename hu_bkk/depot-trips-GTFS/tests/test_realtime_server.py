@@ -1,6 +1,9 @@
+import asyncio
 import datetime
 
+import httpx
 import pytest
+from google.transit import gtfs_realtime_pb2
 
 from depot_trips_gtfs.realtime.predict import IndexChain, PassedStop
 from depot_trips_gtfs.realtime.server import FeedState, RealtimeConfig
@@ -87,3 +90,50 @@ def test_passed_stops_from_the_store_join_those_measured_here_whose_times_stand(
 
     assert state.passed == {(day, "RUN"): {0: 100, 1: 150, 2: 300}}
     assert store.recorded == [PassedStop(day, "RUN", 2, 300)]
+
+
+def refreshed(failing: set[str]) -> FeedState:
+    """A state refreshed once against feeds of which those named in `failing` answer HTTP 500."""
+    empty_feed = gtfs_realtime_pb2.FeedMessage()
+    empty_feed.header.gtfs_realtime_version = "2.0"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        source = request.url.host
+        if source in failing:
+            return httpx.Response(500)
+        if source == "futar":
+            return httpx.Response(200, json={"status": "OK", "data": {"list": []}})
+
+        return httpx.Response(200, content=empty_feed.SerializeToString())
+
+    config = RealtimeConfig(
+        "http://tu/",
+        "http://vp/",
+        Source(),
+        ("/feed",),
+        "Europe/Budapest",
+        futar_vehicles_url="http://futar/",
+        futar_key="k",
+    )
+    state = FeedState(config)
+
+    async def refresh() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            await state.refresh(client)
+
+    asyncio.run(refresh())
+
+    return state
+
+
+@pytest.mark.parametrize("down", ["vp", "futar"])
+def test_one_position_source_down_doesnt_stop_the_refresh(down: str) -> None:
+    state = refreshed({down})
+
+    assert state.updated
+    assert state.sources_up == {"VehiclePositions": down != "vp", "Futár": down != "futar"}
+
+
+def test_with_both_position_sources_down_the_refresh_fails() -> None:
+    with pytest.raises(RuntimeError, match="Neither VehiclePositions nor Futár"):
+        refreshed({"vp", "futar"})

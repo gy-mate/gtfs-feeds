@@ -18,7 +18,8 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
-from depot_trips_gtfs.realtime.predict import IndexChain, PassedStop, Predictor, read_operator_feeds
+from depot_trips_gtfs.realtime.futar import FutarError, FutarVehicles
+from depot_trips_gtfs.realtime.predict import IndexChain, OperatorVehicle, PassedStop, Predictor, read_operator_feeds
 
 logger = logging.getLogger(__name__)
 
@@ -57,12 +58,22 @@ class RealtimeConfig:
     index_check_seconds: int = 300
     # Where passed stops outlive a restart; without one, they are kept in memory only.
     passed_stops: PassedStopsStore | None = None
+    # Futár's vehicles-for-location and the key to read it with; without them, VehiclePositions alone places vehicles.
+    futar_vehicles_url: str | None = None
+    futar_key: str | None = None
 
 
 class FeedState:
     def __init__(self, config: RealtimeConfig) -> None:
         self.config = config
         self.predictor: Predictor | None = None
+        self.futar = (
+            FutarVehicles(config.futar_vehicles_url, config.futar_key, config.refresh_seconds)
+            if config.futar_vehicles_url and config.futar_key
+            else None
+        )
+        # Which position sources could be read last time, so a source going down or coming back is logged once.
+        self.sources_up = {"VehiclePositions": True, "Futár": True}
         # The chains' version and the service day they were loaded around.
         self.index_version: tuple[str, datetime.date] | None = None
         self.index_checked = 0.0
@@ -86,13 +97,14 @@ class FeedState:
         if time.monotonic() - self.index_checked >= self.config.index_check_seconds or self.predictor is None:
             await asyncio.to_thread(self._reload_index_if_changed)
 
-        trip_updates, vehicle_positions = await asyncio.gather(
-            client.get(self.config.trip_updates_url), client.get(self.config.vehicle_positions_url)
+        trip_updates, vehicle_positions, futar_vehicles = await asyncio.gather(
+            client.get(self.config.trip_updates_url), self._vehicle_positions(client), self._futar_vehicles(client)
         )
         trip_updates.raise_for_status()
-        vehicle_positions.raise_for_status()
+        if vehicle_positions is None and futar_vehicles is None:
+            raise RuntimeError("Neither VehiclePositions nor Futár could be read: no vehicle can be placed")
 
-        operator = read_operator_feeds(trip_updates.content, vehicle_positions.content)
+        operator = read_operator_feeds(trip_updates.content, vehicle_positions, futar_vehicles or ())
         assert self.predictor is not None
         refresh = self.predictor.trip_updates(operator, int(time.time()), self.passed)
         for stop in refresh.newly_passed:
@@ -102,6 +114,46 @@ class FeedState:
         self.feed = refresh.message.SerializeToString()
         self.feed_text = text_format.MessageToString(refresh.message, as_utf8=True)
         self.updated = time.monotonic()
+
+    async def _vehicle_positions(self, client: httpx.AsyncClient) -> bytes | None:
+        """GTFS-RT's VehiclePositions, or None while they can't be read."""
+        try:
+            response = await client.get(self.config.vehicle_positions_url)
+            response.raise_for_status()
+        except httpx.HTTPError as error:
+            self._source_state("VehiclePositions", f"{type(error).__name__}")
+
+            return None
+
+        self._source_state("VehiclePositions", None)
+
+        return response.content
+
+    async def _futar_vehicles(self, client: httpx.AsyncClient) -> list[OperatorVehicle] | None:
+        """Futár's trams, or None while Futár can't be read, is backed off from, or isn't configured."""
+        if self.futar is None or self.futar.waiting(time.monotonic()):
+            return None
+
+        try:
+            vehicles = await self.futar.fetch(client, time.monotonic())
+        except FutarError as error:
+            self._source_state("Futár", str(error))
+
+            return None
+
+        self._source_state("Futár", None)
+
+        return vehicles
+
+    def _source_state(self, source: str, problem: str | None) -> None:
+        """Logs a position source going down or coming back, once each time."""
+        up = problem is None
+        if up != self.sources_up[source]:
+            if up:
+                logger.info("%s can be read again", source)
+            else:
+                logger.warning("%s can't be read (%s); placing vehicles without it", source, problem)
+        self.sources_up[source] = up
 
     def _keep_passed_stops(self, newly_passed: list[PassedStop]) -> None:
         """Writes the newly passed stops to the store; while it can't be written, they stay in memory only."""

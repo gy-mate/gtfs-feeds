@@ -36,6 +36,8 @@ def realtime_config() -> RealtimeConfig:
         feed_paths=FEED_PATHS,
         timezone=TIMEZONE,
         passed_stops=DatabasePassedStops(engine),
+        futar_vehicles_url=os.environ["FUTAR_VEHICLES_URL"],
+        futar_key=key,
     )
 
 
