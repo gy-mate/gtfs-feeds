@@ -1,0 +1,35 @@
+# Every day at 03:23, after the night's backup: delete the realtime feed's passed stops (gtfs_realtime.passed_stops)
+# of service days more than two days old. The realtime server uses yesterday's and today's.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: depot-trips-gtfs-prune-passed-stops
+  namespace: depot-trips-gtfs
+spec:
+  schedule: "23 3 * * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: prune-passed-stops
+              image: ${IMAGE}
+              command: ["depot-trips-gtfs", "BKV", "prune-passed-stops"]
+              envFrom:
+                - configMapRef:
+                    name: depot-trips-gtfs
+                - secretRef:
+                    name: depot-trips-gtfs
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 256Mi

@@ -1,5 +1,5 @@
-"""The depot feed in PostgreSQL's `gtfs` schema: loading processed service days, and reading the views the zip and
-the realtime updates are made from."""
+"""The depot feed in PostgreSQL's `gtfs_schedule` schema: loading processed service days, and reading the views the
+zip and the realtime updates are made from. And the realtime server's passed stops, in `gtfs_realtime`."""
 
 import datetime
 import decimal
@@ -26,10 +26,11 @@ from depot_trips_gtfs.database import (
     FeedStop,
     FeedTrip,
     FeedTripStop,
+    RealtimePassedStop,
     session_factory,
 )
 from depot_trips_gtfs.gtfs import Stop, TramFeed
-from depot_trips_gtfs.realtime.predict import IndexChain, IndexLink, IndexStop, IndexTrip
+from depot_trips_gtfs.realtime.predict import IndexChain, IndexLink, IndexStop, IndexTrip, PassedStop
 from depot_trips_gtfs.shapes import Shape
 
 logger = logging.getLogger(__name__)
@@ -174,7 +175,7 @@ class FeedStore:
 
 
 class DatabaseChainSource:
-    """The realtime server's chains, read from the gtfs schema's realtime view."""
+    """The realtime server's chains, read from the gtfs_schedule schema's realtime view."""
 
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -196,6 +197,47 @@ class DatabaseChainSource:
             rows = connection.execute(query, {"first": first, "last": last}).all()
 
         return chains_from_rows(row._mapping for row in rows)
+
+
+class DatabasePassedStops:
+    """When the depot runs' vehicles passed their stops, kept in the gtfs_realtime schema across restarts."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def load(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], dict[int, int]]:
+        """The passed stops of the service days from first to last: (day, trip_id) → stop index → Unix time."""
+        query = select(RealtimePassedStop).where(RealtimePassedStop.service_date.between(first, last))
+        passed: dict[tuple[datetime.date, str], dict[int, int]] = {}
+        with session_factory(self.engine)() as session:
+            for row in session.scalars(query):
+                passed.setdefault((row.service_date, row.trip_id), {})[row.stop_index] = int(row.passed_at.timestamp())
+
+        return passed
+
+    def record(self, stops: Sequence[PassedStop]) -> None:
+        """Keeps the stops' first measurement: a stop recorded already keeps its time."""
+        if not stops:
+            return
+
+        rows = [
+            {
+                "service_date": stop.service_date,
+                "trip_id": stop.trip_id,
+                "stop_index": stop.stop_index,
+                "passed_at": datetime.datetime.fromtimestamp(stop.passed_at, datetime.UTC),
+            }
+            for stop in stops
+        ]
+        with self.engine.begin() as connection:
+            connection.execute(upsert(RealtimePassedStop).values(rows).on_conflict_do_nothing())
+
+    def prune(self, before: datetime.date) -> int:
+        """Deletes the service days before `before`; how many passed stops went."""
+        with self.engine.begin() as connection:
+            result = connection.execute(delete(RealtimePassedStop).where(RealtimePassedStop.service_date < before))
+
+        return result.rowcount
 
 
 def chains_from_rows(rows: Iterable) -> list[IndexChain]:

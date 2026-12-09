@@ -2,7 +2,7 @@ import datetime
 
 import pytest
 
-from depot_trips_gtfs.realtime.predict import IndexChain
+from depot_trips_gtfs.realtime.predict import IndexChain, PassedStop
 from depot_trips_gtfs.realtime.server import FeedState, RealtimeConfig
 
 
@@ -60,3 +60,30 @@ def test_without_chains_a_failing_source_is_an_error() -> None:
 
     with pytest.raises(ConnectionError):
         state_of(source)._reload_index_if_changed()
+
+
+class Store:
+    def __init__(self, stored: dict) -> None:
+        self.stored = stored
+        self.recorded: list[PassedStop] = []
+
+    def load(self, first: datetime.date, last: datetime.date) -> dict:
+        return self.stored
+
+    def record(self, stops) -> None:
+        self.recorded += stops
+
+
+def test_passed_stops_from_the_store_join_those_measured_here_whose_times_stand() -> None:
+    day = datetime.date(2026, 12, 9)
+    store = Store({(day, "RUN"): {0: 100, 1: 200}})
+    state = FeedState(
+        RealtimeConfig("http://tu", "http://vp", Source(), ("/feed",), "Europe/Budapest", passed_stops=store)
+    )
+    state.passed = {(day, "RUN"): {1: 150, 2: 300}}
+
+    state._reload_index_if_changed()
+    state._keep_passed_stops([PassedStop(day, "RUN", 2, 300)])
+
+    assert state.passed == {(day, "RUN"): {0: 100, 1: 150, 2: 300}}
+    assert store.recorded == [PassedStop(day, "RUN", 2, 300)]

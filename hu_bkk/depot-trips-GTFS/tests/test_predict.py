@@ -9,6 +9,7 @@ from depot_trips_gtfs.realtime.predict import (
     OperatorFeeds,
     OperatorVehicle,
     Predictor,
+    Refresh,
 )
 
 BUDAPEST = ZoneInfo("Europe/Budapest")
@@ -33,10 +34,10 @@ def feeds(vehicle: OperatorVehicle, last_stop_arrival: dict[str, int]) -> Operat
     return OperatorFeeds(last_stop_arrival, {"REGULAR": vehicle.vehicle_id}, {vehicle.vehicle_id: vehicle})
 
 
-def only_update(message):
-    assert len(message.entity) == 1
+def only_update(refresh: Refresh):
+    assert len(refresh.message.entity) == 1
 
-    return message.entity[0].trip_update
+    return refresh.message.entity[0].trip_update
 
 
 def test_pull_in_takes_the_last_regular_trips_delay_less_the_layover():
@@ -63,8 +64,19 @@ def test_pull_in_after_the_regular_trip_follows_the_vehicle_along_the_chain():
     update = only_update(Predictor([PULL_IN], "Europe/Budapest").trip_updates(feeds(halfway_to_b, {}), now))
 
     scheduled_halfway = STOP_A.seconds + (STOP_B.seconds - STOP_A.seconds) // 2
-    assert update.delay == now - (MIDNIGHT + scheduled_halfway)
-    assert [stop.stop_id for stop in update.stop_time_update] == ["B"]
+    delay = now - (MIDNIGHT + scheduled_halfway)
+    assert update.delay == delay
+    # A, passed, with the time the delay puts it at, measured; B still to come.
+    assert [stop.stop_id for stop in update.stop_time_update] == ["A", "B"]
+    passed_a, coming_b = update.stop_time_update
+    assert (passed_a.arrival.time, passed_a.arrival.HasField("uncertainty")) == (
+        MIDNIGHT + STOP_A.seconds + delay,
+        True,
+    )
+    assert (coming_b.arrival.time, coming_b.arrival.HasField("uncertainty")) == (
+        MIDNIGHT + STOP_B.seconds + delay,
+        False,
+    )
 
 
 def test_vehicle_waiting_at_the_first_stop_is_not_early():
@@ -80,18 +92,18 @@ def test_vehicle_far_from_the_chain_gives_no_prediction():
     elsewhere = OperatorVehicle("1234", "", "REGULAR", 47.40, 19.20)
     now = MIDNIGHT + 20 * 3600 + 60 * 60
 
-    message = Predictor([PULL_IN], "Europe/Budapest").trip_updates(feeds(elsewhere, {}), now)
+    refresh = Predictor([PULL_IN], "Europe/Budapest").trip_updates(feeds(elsewhere, {}), now)
 
-    assert len(message.entity) == 0
+    assert len(refresh.message.entity) == 0
 
 
 def test_chains_outside_their_time_or_day_are_left_out():
     vehicle = OperatorVehicle("1234", "", "REGULAR", 47.5000, 19.0)
     next_day = MIDNIGHT + 30 * 3600 + 3 * 3600
 
-    message = Predictor([PULL_IN], "Europe/Budapest").trip_updates(feeds(vehicle, {}), next_day)
+    refresh = Predictor([PULL_IN], "Europe/Budapest").trip_updates(feeds(vehicle, {}), next_day)
 
-    assert len(message.entity) == 0
+    assert len(refresh.message.entity) == 0
 
 
 def test_layover_between_trips_absorbs_the_delay():
@@ -106,9 +118,74 @@ def test_layover_between_trips_absorbs_the_delay():
     now = MIDNIGHT + 20 * 3600 + 45 * 60
     arriving_ten_minutes_late = MIDNIGHT + 20 * 3600 + 61 * 60
 
-    message = Predictor([chain], "Europe/Budapest").trip_updates(
+    refresh = Predictor([chain], "Europe/Budapest").trip_updates(
         feeds(vehicle, {"REGULAR": arriving_ten_minutes_late}), now
     )
 
-    delays = {entity.trip_update.trip.trip_id: entity.trip_update.delay for entity in message.entity}
+    delays = {entity.trip_update.trip.trip_id: entity.trip_update.delay for entity in refresh.message.entity}
     assert delays == {"DEPOT": 6 * 60, "SECOND": 2 * 60}
+
+
+def stop_times(update) -> list[tuple[str, int, bool]]:
+    """Each listed stop's id, arrival time and whether it was measured (uncertainty given)."""
+    return [(stop.stop_id, stop.arrival.time, stop.arrival.HasField("uncertainty")) for stop in update.stop_time_update]
+
+
+def test_a_tram_at_the_runs_last_stop_finishes_it() -> None:
+    at_b = OperatorVehicle("1234", "", "REGULAR", STOP_B.lat, STOP_B.lon)
+    two_minutes_late = MIDNIGHT + STOP_B.seconds + 120
+
+    refresh = Predictor([PULL_IN], "Europe/Budapest").trip_updates(feeds(at_b, {}), two_minutes_late)
+
+    # B, the run's last published stop, is passed: the run lists its stops as measured, none "arriving".
+    update = only_update(refresh)
+    assert stop_times(update) == [
+        ("A", MIDNIGHT + STOP_A.seconds + 120, True),
+        ("B", two_minutes_late, True),
+    ]
+    assert update.delay == 120
+    assert {(stop.trip_id, stop.stop_index) for stop in refresh.newly_passed} == {("DEPOT", 0), ("DEPOT", 1)}
+
+
+def test_a_finished_run_stays_four_hours_after_its_last_stop() -> None:
+    passed_b = MIDNIGHT + STOP_B.seconds + 120
+    passed = {(SERVICE_DAY, "DEPOT"): {0: MIDNIGHT + STOP_A.seconds + 120, 1: passed_b}}
+    no_vehicles = OperatorFeeds({}, {}, {})
+    predictor = Predictor([PULL_IN], "Europe/Budapest")
+
+    still = only_update(predictor.trip_updates(no_vehicles, passed_b + 4 * 3600 - 60, passed))
+    gone = predictor.trip_updates(no_vehicles, passed_b + 4 * 3600 + 60, passed)
+
+    assert [stop[0] for stop in stop_times(still)] == ["A", "B"]
+    assert (still.delay, still.HasField("vehicle")) == (120, False)
+    assert len(gone.message.entity) == 0
+
+
+def test_stops_passed_between_two_refreshes_are_timed_by_the_delay() -> None:
+    stops = tuple(
+        IndexStop(name, 47.50 + index / 100, 19.0, 21 * 3600 + index * 5 * 60) for index, name in enumerate("ABCD")
+    )
+    chain = IndexChain(
+        "S",
+        frozenset({SERVICE_DAY}),
+        "GF",
+        "3010",
+        IndexLink("REGULAR", "D", 21 * 3600 + 20 * 60),
+        (IndexTrip("RUN", 0, 3, stops),),
+    )
+    halfway_c_to_d = OperatorVehicle("1234", "", "REGULAR", 47.525, 19.0)
+    now = MIDNIGHT + 21 * 3600 + 17 * 60 + 30  # scheduled halfway at 21:12:30: 5 min late
+    known_a = MIDNIGHT + 21 * 3600 + 60
+
+    refresh = Predictor([chain], "Europe/Budapest").trip_updates(
+        feeds(halfway_c_to_d, {}), now, {(SERVICE_DAY, "RUN"): {0: known_a}}
+    )
+
+    # A keeps the time it was measured at; B and C, passed since, get their schedule plus the 5 minutes.
+    assert stop_times(only_update(refresh)) == [
+        ("A", known_a, True),
+        ("B", MIDNIGHT + stops[1].seconds + 300, True),
+        ("C", MIDNIGHT + stops[2].seconds + 300, True),
+        ("D", MIDNIGHT + stops[3].seconds + 300, False),
+    ]
+    assert [stop.stop_index for stop in refresh.newly_passed] == [1, 2]

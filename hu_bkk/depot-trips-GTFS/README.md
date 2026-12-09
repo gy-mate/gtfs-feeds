@@ -22,7 +22,7 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
 - **Which line.** A run is published under the line it is performed as, `Tev. visz.` (e.g. a line 4 vehicle's run as
   line 6), where BKK's feed has that line, and follows that line's and vehicle's (`Tev. forgsz.`) regular trip.
 - **Every hour** the build fetches BKK's feed, processes the sheets of the days that are new, or whose sheet or BKK
-  feed changed, and loads them into the app's PostgreSQL (its `gtfs` schema). It then writes the zip from the
+  feed changed, and loads them into the app's PostgreSQL (its `gtfs_schedule` schema). It then writes the zip from the
   database's views, and uploads it when it changed. Days already past are never built again, so the zip keeps the
   last 30 days even after BKK's feed drops them; older days are deleted. When the build's logic changes
   (`BUILD_VERSION`), the days BKK's feed still covers are built again.
@@ -47,7 +47,12 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
 A pull-in takes the delay of the vehicle's last regular trip until the vehicle finishes it, then follows the
 vehicle's position along its depot runs. A pull-out follows the position of the vehicle BKK assigns to the regular
 trip the run leads into. Layovers absorb delays between runs. The server reads yesterday's to tomorrow's runs from
-the database's `gtfs.realtime_trip_stops` view, so its trip IDs are always the zip's.
+the database's `gtfs_schedule.realtime_trip_stops` view, so its trip IDs are always the zip's.
+
+A stop counts as passed once the vehicle reaches it, and is timed by the delay measured then. Updates list a run's
+passed stops with those times (uncertainty 0) before its predicted ones, and a run whose last published stop is
+passed stays in the feed for 4 hours with its passed stops only, as BKK's feed keeps finished trips (for about an
+hour). The passed stops are kept in the `gtfs_realtime` schema, so restarts and deploys keep them.
 
 ### How the sheets are requested
 
@@ -319,8 +324,12 @@ PostgreSQL is reachable on port 5432 of the ingress load balancer, by `TF_VAR_ho
 psql "postgresql://$POSTGRES_USER@$TF_VAR_hostname:5432/$POSTGRES_DB"
 ```
 
-It holds three schemas:
-- `gtfs`: the depot feed, one service day at a time, and the views the zip and the realtime feed are made from;
+It holds four schemas:
+- `gtfs_schedule`: the depot feed, one service day at a time, and the views the zip and the realtime feed are made
+  from;
+- `gtfs_realtime`: when the realtime feed's vehicles passed their runs' stops. The
+  `depot-trips-gtfs-prune-passed-stops` CronJob deletes those of service days more than two days old every night at
+  03:23, after the backup; the realtime server uses yesterday's and today's;
 - `mail`: the FOI requests and the mail they received;
 - `public`: the error episodes.
 

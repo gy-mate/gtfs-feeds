@@ -34,6 +34,10 @@ def main() -> None:
     realtime.add_argument("--port", type=int, default=8000, help="port to listen on (default: 8000)")
     realtime.add_argument("--once", type=Path, help="make the feed once, write it to this file and stop")
 
+    bkv_commands.add_parser(
+        "prune-passed-stops", help="delete the realtime feed's passed stops of the days it no longer uses"
+    )
+
     review = bkv_commands.add_parser("review-paths", help="list the runs whose path needs a decision in paths.yaml")
     review.add_argument("--gtfs", type=Path, required=True, help="BKK's GTFS Schedule zip")
     review.add_argument(
@@ -100,6 +104,11 @@ def _run(arguments: argparse.Namespace) -> None:
             arguments.once.write_bytes(asyncio.run(make_once(config)))
         else:
             serve(config, arguments.host, arguments.port)
+
+    elif arguments.command == "prune-passed-stops":
+        from depot_trips_gtfs.bkv.realtime import prune_passed_stops
+
+        prune_passed_stops()
 
     elif arguments.command == "review-paths":
         from depot_trips_gtfs.bkv.review import review_paths
