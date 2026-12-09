@@ -1377,8 +1377,7 @@
     - "066459" # Etele út / Fehérvári út
 
 # Length review L08 (your pick; Útv. vez. TJ46: 2,459 m): Ferencváros kocsiszín → Haller utca / Soroksári út, via Mester
-# utca and Vágóhíd utca, ending at 009041, the platform of that name the sheet's 011491 (line 23's layover, which BKK's
-# feed lacks) was matched to.
+# utca and Vágóhíd utca, ending at F01384, where line 24's short trips end; 011491 is line 23's and 24's turning point.
 - from: "003115"
   to: "011491"
   length: 2459
@@ -1389,7 +1388,7 @@
     - "F01507" # Mester utca / Könyves Kálmán körút
     - "F01399" # Vágóhíd utca
     - "F01390" # Haller utca / Mester utca
-    - "009041" # Haller utca / Soroksári út
+    - "F01384" # Haller utca / Soroksári út
 
 # Length review L09 (your pick; Útv. vez. EN66: 1,063 m): Ferencváros kocsiszín → Mester utca / Könyves Kálmán körút,
 # along Mester utca.
@@ -1464,3 +1463,49 @@
     - "F01649" # Szent László tér
     - "F01645" # Kőbánya alsó vasútállomás
     - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+
+# 011491 is BKV's one code for line 23's turning point at Haller utca / Soroksári út: BKK's short line 23 and 24 trips
+# end at F01384, heading south, and start at F01388, heading east. Between them the tram runs on south past the
+# crossover https://www.openstreetmap.org/way/55444951, back over it onto the northbound track, and up the curve
+# https://www.openstreetmap.org/way/465220754 to F01388: 309 m on OSM, plus clearing the switch.
+# Length review L12 (your pick; Útv. vez. YH75: 315 m; AEO6: 339 m): pull-ins, from the turning point to F01388.
+- from: "011491"
+  to: "F01388"
+  length: 315
+  stops:
+    - "F01384" # Haller utca / Soroksári út
+    - "F01388" # Haller utca / Soroksári út
+
+# The same move at the end of pull-outs (Útv. vez. AEV5: 315 m; AGY0: 339 m), from F01384 to the turning point.
+- from: "F01384"
+  to: "011491"
+  length: 315
+  stops:
+    - "F01384" # Haller utca / Soroksári út
+    - "F01388" # Haller utca / Soroksári út
+
+# 011575 is BKV's one code for all of line 1's stops at its Lehel utca terminus.
+# Length review L17 (your pick; Útv. vez. PD14: 492 m): pull-ins after a line 1 trip from Óbuda, which ends at F02596;
+# then L18's move, along https://www.openstreetmap.org/way/108880862 to F02591.
+- from: "011575"
+  to: "F02591"
+  length: 492
+  stops:
+    - "F02596" # Lehel utca / Róbert Károly körút
+    - "F02591" # Lehel utca / Róbert Károly körút
+
+# Length review L24 (your pick; Útv. vez. DN10: 3,103 m; YJ45: 3,101 m): Angyalföld kocsiszín → Lehel utca / Róbert
+# Károly körút, via Béke tér, ending at F02597, where line 1's trips from Lehel utca start; as long as BKV's pull-outs
+# to F02597 (3,100 m).
+- from: "003112"
+  to: "011575"
+  length: 3103
+  stops:
+    - "009646" # Angyalföld kocsiszín (Pozsonyi kapu)
+    - "091817" # Angyalföld vasútállomás
+    - "F02545" # Gyöngyösi utca
+    - "F02660" # Rokolya utca
+    - "F02553" # Fiastyúk utca
+    - "F02674" # Frangepán utca
+    - "F02585" # Béke tér
+    - "F02597" # Lehel utca / Róbert Károly körút
