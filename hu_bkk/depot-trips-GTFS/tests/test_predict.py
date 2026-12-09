@@ -1,6 +1,8 @@
 import datetime
 from zoneinfo import ZoneInfo
 
+from google.transit import gtfs_realtime_pb2
+
 from depot_trips_gtfs.realtime.predict import (
     IndexChain,
     IndexLink,
@@ -10,6 +12,7 @@ from depot_trips_gtfs.realtime.predict import (
     OperatorVehicle,
     Predictor,
     Refresh,
+    read_operator_feeds,
 )
 
 BUDAPEST = ZoneInfo("Europe/Budapest")
@@ -189,3 +192,49 @@ def test_stops_passed_between_two_refreshes_are_timed_by_the_delay() -> None:
         ("D", MIDNIGHT + stops[3].seconds + 300, False),
     ]
     assert [stop.stop_index for stop in refresh.newly_passed] == [1, 2]
+
+
+def trip_updates_naming(trip_id: str, vehicle_id: str) -> bytes:
+    """BKK's TripUpdates with one trip and its vehicle."""
+    message = gtfs_realtime_pb2.FeedMessage()
+    message.header.gtfs_realtime_version = "2.0"
+    update = message.entity.add(id="1").trip_update
+    update.trip.trip_id = trip_id
+    update.vehicle.id = vehicle_id
+
+    return message.SerializeToString()
+
+
+def vehicle_positions(*vehicles: OperatorVehicle) -> bytes:
+    message = gtfs_realtime_pb2.FeedMessage()
+    message.header.gtfs_realtime_version = "2.0"
+    for vehicle in vehicles:
+        position = message.entity.add(id=vehicle.vehicle_id).vehicle
+        position.vehicle.id = vehicle.vehicle_id
+        position.trip.trip_id = vehicle.trip_id
+        position.position.latitude, position.position.longitude = vehicle.lat, vehicle.lon
+        position.timestamp = vehicle.seen_at
+
+    return message.SerializeToString()
+
+
+def test_of_vehicle_positions_and_futar_the_fresher_report_wins() -> None:
+    older = OperatorVehicle("1234", "", "REGULAR", 47.50, 19.0, seen_at=100)
+    newer = OperatorVehicle("1234", "", "", 47.51, 19.0, seen_at=130)
+
+    from_futar = read_operator_feeds(trip_updates_naming("OTHER", "9"), vehicle_positions(older), [newer])
+    from_positions = read_operator_feeds(trip_updates_naming("OTHER", "9"), vehicle_positions(newer), [older])
+
+    assert from_futar.vehicles["1234"].seen_at == from_positions.vehicles["1234"].seen_at == 130
+
+
+def test_a_tram_only_futar_sees_is_followed_along_its_pull_in() -> None:
+    # The regular trip is over, so VehiclePositions has dropped the tram; Futár still reports it, without a trip.
+    halfway_to_b = OperatorVehicle("1234", "", "", 47.5050, 19.0, seen_at=MIDNIGHT + 21 * 3600)
+    now = MIDNIGHT + 21 * 3600
+
+    operator = read_operator_feeds(trip_updates_naming("REGULAR", "1234"), None, [halfway_to_b])
+    update = only_update(Predictor([PULL_IN], "Europe/Budapest").trip_updates(operator, now))
+
+    assert update.vehicle.id == "1234"
+    assert [stop.stop_id for stop in update.stop_time_update] == ["A", "B"]
