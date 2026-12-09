@@ -715,14 +715,19 @@
     - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
     - "F01646" # Kőbánya alsó vasútállomás
 
-# Line 2/23/24 pull-ins Közvágóhíd H → Mester utca / Könyves Kálmán körút: through the switches at OSM nodes 418361639
-# and 693152977, past F01506 first, then 008153.
+# Length review L16 (your pick; Útv. vez. ADP6: 2,290 m; BVN1: 2,294 m; AEO1: 2,295 m): line 2/23/24 pull-ins
+# Közvágóhíd H → Mester utca / Könyves Kálmán körút, back past Müpa to Haller utca, then along Haller utca and
+# Vágóhíd utca: the earlier path, straight through the switches at OSM nodes 418361639 and 693152977, is only 834 m.
 - from: "003058"
   to: "F01506"
+  length: 2290
   stops:
-    - "008265" # Közvágóhíd H
+    - "F01401" # Közvágóhíd H
+    - "F01397" # Müpa - Nemzeti Színház H
+    - "F01388" # Haller utca / Soroksári út
+    - "F01393" # Haller utca / Mester utca
+    - "F01398" # Vágóhíd utca
     - "F01506" # Mester utca / Könyves Kálmán körút
-    - "008153" # Mester utca / Könyves Kálmán körút
 
 # Line 2/24 pull-outs Mester utca / Könyves Kálmán körút → Közvágóhíd H, as trams were seen running it on 2026-11-14:
 # along Haller utca and Soroksári út to F01401, where the vehicles' first trips start.
@@ -925,25 +930,26 @@
     - "008003" # Budagyöngye
     - "009640" # Szépilona kocsiszín
 
-# December P06: Mester utca / Ferenc körút → Hungária kocsiszín, via Nagyvárad tér, Golgota tér, Orczy tér and
-# Salgótarjáni utca, as trams were seen running it on 2026-11-13 and 14.
+# December P06 and length review L19 (your pick; Útv. vez. TX28: 5,513 m; YN64, YN65: 5,514 m): Mester utca / Ferenc
+# körút → Hungária kocsiszín, along Haller utca, Vágóhíd utca and Mester utca, then past Népliget. In November, under
+# that timetable, trams were seen going via Orczy tér instead, which is about 6.1 km.
 - from: "007953"
   to: "003114"
+  length: 5513
   stops:
     - "F01379" # Mester utca / Ferenc körút
     - "F01382" # Bokréta utca
     - "008702" # Ferencvárosi rendelőintézet
     - "F01393" # Haller utca / Mester utca
-    - "F01391" # Haller utca / Mester utca
-    - "F01512" # Balázs Béla utca
-    - "F01246" # Nagyvárad tér M
-    - "F01237" # Elnök utca
-    - "F01229" # Golgota tér
-    - "F01220" # Orczy tér
-    - "F01215" # Magdolna utca
-    - "F01214" # Magdolna utca
-    - "F01281" # Salgótarjáni utca, temető
-    - "F01279" # Asztalos Sándor út
+    - "F01398" # Vágóhíd utca
+    - "F01506" # Mester utca / Könyves Kálmán körút
+    - "008153" # Mester utca / Könyves Kálmán körút
+    - "F01502" # Ferencváros vá. - Málenkij Robot Eh.
+    - "F01499" # Albert Flórián út
+    - "008286" # Népliget M
+    - "008147" # Vajda Péter utca
+    - "008149" # Kőbányai út / Könyves Kálmán körút
+    - "F01275" # Hidegkuti Nándor Stadion
     - "009644" # Hungária kocsiszín (kapu)
 
 # December P07: Mester utca / Ferenc körút → Újbuda-központ M, over Petőfi híd and along Szerémi sor, as trams were seen
@@ -1276,44 +1282,51 @@
     - "008003" # Budagyöngye
     - "009640" # Szépilona kocsiszín
 
-# December P18: Zugló kocsiszín → Közvágóhíd H, the Christmas tram's run.
+# December P18 and length review L23 (your path; Útv. vez. YB08: 12,353 m): Zugló kocsiszín → Közvágóhíd H, the
+# Christmas tram's run, past the stops at OSM nodes 1104501277, 1356384026, 1356381596, 1104328929, 1356381498,
+# 1356381872, 262762590 and 262762591. From the depot to Élessarok it runs on tracks without regular service, past
+# Terebesi utca, whose tram stop no trip in BKK's feed serves; from there on, along the tracks between those stops.
 - from: "003110"
   to: "003058"
+  length: 12353
   stops:
     - "009645" # Zugló kocsiszín (kapu)
-    - "F02967" # Kerékgyártó utca
-    - "F02869" # Nagy Lajos király útja / Czobor utca
-    - "F02963" # Laky Adolf utca
-    - "F02880" # Erzsébet királyné útja, aluljáró
-    - "008206" # Mexikói út M
-    - "F02879" # Erzsébet királyné útja, aluljáró
-    - "F02923" # Erzsébet királyné útja, aluljáró
-    - "F02979" # Ajtósi Dürer sor
-    - "F02731" # Zugló vasútállomás
-    - "F02744" # Egressy út / Hungária körút
-    - "F01322" # Puskás Ferenc Stadion M
-    - "F01329" # Hős utca
-    - "008262" # Hidegkuti Nándor Stadion
-    - "008148" # Kőbányai út / Könyves Kálmán körút
-    - "008146" # Vajda Péter utca
-    - "F01286" # Népliget M
-    - "F01498" # Albert Flórián út
-    - "F01503" # Ferencváros vá. - Málenkij Robot Eh.
-    - "008152" # Mester utca / Könyves Kálmán körút
-    - "008155" # Közvágóhíd H
+    - "F01782" # Terebesi utca
+    - "F01625" # Élessarok
+    - "F01727" # Kőbánya felső vasútállomás
+    - "F01729" # Halom utca
+    - "F01561" # Őrház
+    - "F01857" # Pongrácz úti lakótelep
+    - "F01798" # Kőbányai garázs
+    - "F01274" # Hidegkuti Nándor Stadion
+    - "F01278" # Asztalos Sándor út
+    - "F01280" # Salgótarjáni utca, temető
+    - "F01184" # Magdolna utca
+    - "F01213" # Magdolna utca
+    - "F01219" # Orczy tér
+    - "F01228" # Golgota tér
+    - "F01236" # Elnök utca
+    - "F01245" # Nagyvárad tér M
+    - "F01511" # Balázs Béla utca
+    - "F01390" # Haller utca / Mester utca
+    - "F01384" # Haller utca / Soroksári út
+    - "F01396" # Müpa - Nemzeti Színház H
+    - "F01401" # Közvágóhíd H
 
-# December P19: Gárdonyi tér → Gárdonyi tér, turning back on the crossover before Szent Gellért tér – Műegyetem M,
-# without reaching it.
+# December P19 and length review L10 (Útv. vez. LP22, LP28, LP40, NP27, OP42, ST39, ST53, TM59: 694 m): Gárdonyi
+# tér → Gárdonyi tér, turning back on the crossover before Szent Gellért tér – Műegyetem M, without reaching it.
 - from: "F02149"
   to: "F02148"
+  length: 694
   stops:
     - "F02149" # Gárdonyi tér
     - "F02148" # Gárdonyi tér
 
-# December P20: Göncz Árpád városközpont M → Göncz Árpád városközpont M, turning back on the crossover
-# https://www.openstreetmap.org/way/258067749.
+# December P20 and length review L11 (Útv. vez. LA00, YJ38: 412 m; BWL2: 436 m): Göncz Árpád városközpont M → Göncz
+# Árpád városközpont M, turning back on the crossover https://www.openstreetmap.org/way/258067749.
 - from: "F02578"
   to: "F02600"
+  length: 412
   stops:
     - "F02578" # Göncz Árpád városközpont M
     - "F02600" # Göncz Árpád városközpont M
@@ -1342,3 +1355,112 @@
     - "F01999" # Újbuda-központ M
     - "F02194" # Móricz Zsigmond körtér M
     - "F02149" # Gárdonyi tér
+
+# Length review L06 (your pick; Útv. vez. NP06: 1,469 m; AUD0: 1,470 m): Budafok kocsiszín → Városház tér, out of the
+# depot past Budafoki elágazás, along line 17's tracks.
+- from: "003107"
+  to: "003077"
+  length: 1469
+  stops:
+    - "091799" # Budafok kocsiszín
+    - "F01904" # Budafoki elágazás
+    - "F04381" # Leányka utcai lakótelep
+    - "F04396" # Savoyai Jenő tér
+    - "F04404" # Városház tér
+
+# Length review L07 (your pick; Útv. vez. BPZ5: 176 m): Etele út / Fehérvári út → Etele út / Fehérvári út, a turnaround
+# past no stop: the route's length is the track out to the crossover and back.
+- from: "063541"
+  to: "063541"
+  length: 176
+  stops:
+    - "066459" # Etele út / Fehérvári út
+
+# Length review L08 (your pick; Útv. vez. TJ46: 2,459 m): Ferencváros kocsiszín → Haller utca / Soroksári út, via Mester
+# utca and Vágóhíd utca, ending at 009041, the platform of that name the sheet's 011491 (line 23's layover, which BKK's
+# feed lacks) was matched to.
+- from: "003115"
+  to: "011491"
+  length: 2459
+  stops:
+    - "011439" # Ferencváros kocsiszín (kapu)
+    - "F01503" # Ferencváros vá. - Málenkij Robot Eh.
+    - "008152" # Mester utca / Könyves Kálmán körút
+    - "F01507" # Mester utca / Könyves Kálmán körút
+    - "F01399" # Vágóhíd utca
+    - "F01390" # Haller utca / Mester utca
+    - "009041" # Haller utca / Soroksári út
+
+# Length review L09 (your pick; Útv. vez. EN66: 1,063 m): Ferencváros kocsiszín → Mester utca / Könyves Kálmán körút,
+# along Mester utca.
+- from: "003115"
+  to: "F01506"
+  length: 1063
+  stops:
+    - "011439" # Ferencváros kocsiszín (kapu)
+    - "F01503" # Ferencváros vá. - Málenkij Robot Eh.
+    - "008152" # Mester utca / Könyves Kálmán körút
+    - "F01506" # Mester utca / Könyves Kálmán körút
+
+# Length review L15 (your pick; Útv. vez. CPD7: 6,453 m): Hungária kocsiszín → Mester utca / Ferenc körút, via
+# Salgótarjáni utca, Magdolna utca, Orczy tér, Nagyvárad tér and Haller utca.
+- from: "003114"
+  to: "F01378"
+  length: 6453
+  stops:
+    - "009644" # Hungária kocsiszín (kapu)
+    - "F01278" # Asztalos Sándor út
+    - "F01280" # Salgótarjáni utca, temető
+    - "F01184" # Magdolna utca
+    - "F01213" # Magdolna utca
+    - "F01219" # Orczy tér
+    - "F01228" # Golgota tér
+    - "F01236" # Elnök utca
+    - "F01245" # Nagyvárad tér M
+    - "F01511" # Balázs Béla utca
+    - "F01390" # Haller utca / Mester utca
+    - "F01394" # Haller utca / Mester utca
+    - "F01381" # Bokréta utca
+    - "F01379" # Mester utca / Ferenc körút
+    - "F01378" # Mester utca / Ferenc körút
+
+# Length review L18 (your pick; Útv. vez. TD63: 492 m; BSX2: 512 m): Lehel utca / Róbert Károly körút → Lehel utca /
+# Róbert Károly körút, along https://www.openstreetmap.org/way/108880862, past no stop.
+- from: "F02596"
+  to: "F02591"
+  length: 492
+  stops:
+    - "F02596" # Lehel utca / Róbert Károly körút
+    - "F02591" # Lehel utca / Róbert Károly körút
+
+# Length review L20 (your pick; Útv. vez. BSX1: 937 m): Savoya Park → Budafok kocsiszín, straight into the depot.
+- from: "008803"
+  to: "003107"
+  length: 937
+  stops:
+    - "008802" # Savoya Park
+    - "091799" # Budafok kocsiszín
+
+# Length review L21 (your pick; Útv. vez. L241: 1,600 m): Száva kocsiszín → Nagykőrösi út / Határ út, past Határ út M
+# and Mészáros Lőrinc utca.
+- from: "003113"
+  to: "011579"
+  length: 1600
+  stops:
+    - "044127" # Száva kocsiszín
+    - "F01461" # Határ út M
+    - "F01458" # Mészáros Lőrinc utca
+    - "F01452" # Nagykőrösi út / Határ út
+
+# Length review L22 (your pick; Útv. vez. CMC2: 2,351 m): Sörgyár → Kőbánya alsó vasútállomás (Mázsa tér), past Szent
+# László tér to Kőbánya alsó vasútállomás.
+- from: "044519"
+  to: "008378"
+  length: 2351
+  stops:
+    - "F01620" # Sörgyár
+    - "F01623" # Élessarok
+    - "F01827" # Szent László Gimnázium
+    - "F01649" # Szent László tér
+    - "F01645" # Kőbánya alsó vasútállomás
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
