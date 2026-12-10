@@ -39,6 +39,17 @@ def test_trams_lose_futars_prefix_and_keep_their_freshest_report() -> None:
     assert found["591"].trip_id == ""
 
 
+def test_a_tram_standing_at_a_stop_names_it() -> None:
+    reported = [
+        vehicle("BKK_2001", 100, status="STOPPED_AT", stopId="BKK_F01384"),
+        vehicle("BKK_2002", 100, status="IN_TRANSIT_TO", stopId="BKK_F01388"),
+    ]
+
+    found = {tram.vehicle_id: tram.stopped_at for tram in trams(reported)}
+
+    assert found == {"2001": "F01384", "2002": ""}
+
+
 def answering(handle) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handle))
 
