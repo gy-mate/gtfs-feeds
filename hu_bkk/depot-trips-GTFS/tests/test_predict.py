@@ -214,6 +214,9 @@ def vehicle_positions(*vehicles: OperatorVehicle) -> bytes:
         position.trip.trip_id = vehicle.trip_id
         position.position.latitude, position.position.longitude = vehicle.lat, vehicle.lon
         position.timestamp = vehicle.seen_at
+        if vehicle.stopped_at:
+            position.stop_id = vehicle.stopped_at
+            position.current_status = gtfs_realtime_pb2.VehiclePosition.STOPPED_AT
 
     return message.SerializeToString()
 
@@ -238,3 +241,93 @@ def test_a_tram_only_futar_sees_is_followed_along_its_pull_in() -> None:
 
     assert update.vehicle.id == "1234"
     assert [stop.stop_id for stop in update.stop_time_update] == ["A", "B"]
+
+
+def test_the_feeds_name_where_a_vehicle_stands_and_which_trips_have_left() -> None:
+    message = gtfs_realtime_pb2.FeedMessage()
+    message.header.gtfs_realtime_version = "2.0"
+    message.header.timestamp = 1000
+    for trip_id, departure in (("LEFT", 990), ("WAITING", 1010)):
+        update = message.entity.add(id=trip_id).trip_update
+        update.trip.trip_id = trip_id
+        first = update.stop_time_update.add(stop_sequence=1, stop_id="X")
+        first.departure.time = departure
+    standing = OperatorVehicle("7", "", "LEFT", 47.5, 19.0, seen_at=995, stopped_at="X")
+
+    operator = read_operator_feeds(message.SerializeToString(), vehicle_positions(standing))
+
+    assert operator.departed == {"LEFT": 990}
+    assert operator.vehicles["7"].stopped_at == "X"
+
+
+# A pull-out from the depot (P) past Q to R, where its tram starts its regular trip NEXT from R (or from R2, another
+# platform of the same name).
+STOP_P = IndexStop("P", 47.5000, 19.0, 5 * 3600)
+STOP_Q = IndexStop("Q", 47.5100, 19.0, 5 * 3600 + 5 * 60)
+STOP_R = IndexStop("R", 47.5200, 19.0, 5 * 3600 + 10 * 60)
+
+
+def pull_out(link_stop: str = "R") -> IndexChain:
+    return IndexChain(
+        "S",
+        frozenset({SERVICE_DAY}),
+        "GF",
+        "3240",
+        IndexLink("NEXT", link_stop, STOP_R.seconds + 2 * 60),
+        (IndexTrip("OUT", 0, 2, (STOP_P, STOP_Q, STOP_R)),),
+    )
+
+
+PASSED_P_AND_Q = {(SERVICE_DAY, "OUT"): {0: MIDNIGHT + STOP_P.seconds, 1: MIDNIGHT + STOP_Q.seconds}}
+JUST_BEFORE_R = (47.5190, 19.0)
+
+
+def on_next(vehicle: OperatorVehicle, departed: dict[str, int] | None = None) -> OperatorFeeds:
+    return OperatorFeeds({}, {"NEXT": vehicle.vehicle_id}, {vehicle.vehicle_id: vehicle}, departed or {})
+
+
+def test_a_pull_out_ends_where_its_tram_stops() -> None:
+    now = MIDNIGHT + STOP_R.seconds + 60
+    standing = OperatorVehicle("7", "", "NEXT", *JUST_BEFORE_R, seen_at=now - 20, stopped_at="R")
+
+    refresh = Predictor([pull_out()], "Europe/Budapest").trip_updates(on_next(standing), now, PASSED_P_AND_Q)
+
+    assert [(stop.stop_index, stop.passed_at) for stop in refresh.newly_passed] == [(2, now - 20)]
+
+
+def test_a_pull_out_ends_where_its_tram_stops_at_its_regular_trips_platform() -> None:
+    now = MIDNIGHT + STOP_R.seconds + 60
+    standing = OperatorVehicle("7", "", "NEXT", *JUST_BEFORE_R, seen_at=now - 20, stopped_at="R2")
+
+    refresh = Predictor([pull_out("R2")], "Europe/Budapest").trip_updates(on_next(standing), now, PASSED_P_AND_Q)
+
+    assert [(stop.stop_index, stop.passed_at) for stop in refresh.newly_passed] == [(2, now - 20)]
+
+
+def test_a_pull_out_ends_for_good_when_its_regular_trip_leaves() -> None:
+    departed = MIDNIGHT + STOP_R.seconds + 2 * 60
+    elsewhere = OperatorVehicle("7", "", "NEXT", 47.60, 19.10)
+    predictor = Predictor([pull_out()], "Europe/Budapest")
+
+    ended = predictor.trip_updates(on_next(elsewhere, {"NEXT": departed}), departed + 30, PASSED_P_AND_Q)
+    passed = {(SERVICE_DAY, "OUT"): {**PASSED_P_AND_Q[(SERVICE_DAY, "OUT")], 2: departed}}
+    # Later, its tram on regular service crosses the pull-out's path: nothing more is recorded.
+    back_on_the_path = OperatorVehicle("7", "", "OTHER", 47.5150, 19.0)
+    later = predictor.trip_updates(on_next(back_on_the_path), departed + 40 * 60, passed)
+
+    assert [(stop.stop_index, stop.passed_at) for stop in ended.newly_passed] == [(2, departed)]
+    assert later.newly_passed == []
+    assert [stop[0] for stop in stop_times(only_update(later))] == ["P", "Q", "R"]
+
+
+def test_measured_times_stay_in_order_as_the_delay_shrinks() -> None:
+    measured_p = MIDNIGHT + STOP_P.seconds + 4 * 60
+    three_minutes_early_past_q = OperatorVehicle("7", "", "NEXT", 47.5150, 19.0)
+    now = MIDNIGHT + STOP_Q.seconds + 150 - 3 * 60  # halfway from Q to R is scheduled 2.5 min after Q
+
+    refresh = Predictor([pull_out()], "Europe/Budapest").trip_updates(
+        on_next(three_minutes_early_past_q), now, {(SERVICE_DAY, "OUT"): {0: measured_p}}
+    )
+
+    # Q's schedule less the 3 minutes would put it before P's measured time: it gets P's.
+    assert [(stop.stop_index, stop.passed_at) for stop in refresh.newly_passed] == [(1, measured_p)]

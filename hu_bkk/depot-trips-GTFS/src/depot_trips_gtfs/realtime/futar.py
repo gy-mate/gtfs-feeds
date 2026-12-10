@@ -140,6 +140,7 @@ def trams(vehicles: Sequence[dict]) -> list[OperatorVehicle]:
             lat=vehicle["location"]["lat"],
             lon=vehicle["location"]["lon"],
             seen_at=vehicle.get("lastUpdateTime", 0),
+            stopped_at=_without_prefix(vehicle.get("stopId", "")) if vehicle.get("status") == "STOPPED_AT" else "",
         )
         known = freshest.get(operator_vehicle.vehicle_id)
         if known is None or operator_vehicle.seen_at > known.seen_at:

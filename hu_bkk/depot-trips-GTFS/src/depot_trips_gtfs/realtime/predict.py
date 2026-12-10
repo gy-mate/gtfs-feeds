@@ -8,9 +8,12 @@ it, the vehicle's position along the chain gives the delay.
 Pull-out: the vehicle of the regular trip the chain leads into, wherever the operator's feeds name it, is placed along
 the chain the same way. Without a vehicle, a chain gets no prediction and its trips keep their schedule.
 
-A stop counts as passed once the vehicle reaches it; it is timed then, by the delay measured then, and keeps that
-time. Updates list a trip's passed stops with those times, and a trip whose last published stop is passed stays in
-the feed for FINISHED_RUN_SECONDS, with its passed stops only.
+A stop counts as passed once the vehicle reaches it; it is timed then, by the delay measured then, never before the
+stops before it, and keeps that time. Updates list a trip's passed stops with those times, and a trip whose last
+published stop is passed stays in the feed for FINISHED_RUN_SECONDS, with its passed stops only.
+
+A chain ends at its last stop: when its vehicle is reported standing there (for a pull-out, also at its regular trip's
+first stop), when it reaches it, or, for a pull-out, when its regular trip leaves. Once over, it is placed no more.
 """
 
 import datetime
@@ -28,6 +31,8 @@ LOOKAHEAD_SECONDS = 90 * 60
 LOOKBACK_SECONDS = 60 * 60
 # A finished run stays in the feed this long after its last stop, with when its tram passed each stop.
 FINISHED_RUN_SECONDS = 4 * 3600
+# A run may start this much before its schedule; until then, the vehicle's reports can't end it.
+EARLY_START_SECONDS = 30 * 60
 
 # When a run's tram passed each of its stops, by (service date, trip_id): stop index → Unix time.
 type PassedTimes = Mapping[tuple[datetime.date, str], Mapping[int, int]]
@@ -77,6 +82,8 @@ class OperatorVehicle:
     lon: float
     # When the position was reported (Unix time; 0 where the source doesn't say).
     seen_at: int = 0
+    # The stop the vehicle is reported standing at (STOPPED_AT); empty while it is between stops.
+    stopped_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,8 @@ class OperatorFeeds:
     last_stop_arrival: dict[str, int]
     vehicle_of_trip: dict[str, str]
     vehicles: dict[str, OperatorVehicle]
+    # When trips left their first stop, for those that have.
+    departed: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -126,7 +135,7 @@ def read_operator_feeds(
     if vehicle_positions is not None:
         positions.ParseFromString(vehicle_positions)
 
-    last_stop_arrival, vehicle_of_trip = {}, {}
+    last_stop_arrival, vehicle_of_trip, departed = {}, {}, {}
     for entity in updates.entity:
         if not entity.HasField("trip_update"):
             continue
@@ -137,7 +146,13 @@ def read_operator_feeds(
             vehicle_of_trip[trip_id] = update.vehicle.id
         if update.stop_time_update and update.stop_time_update[-1].arrival.time:
             last_stop_arrival[trip_id] = update.stop_time_update[-1].arrival.time
+        first_stop = update.stop_time_update[0] if update.stop_time_update else None
+        if first_stop is not None and first_stop.stop_sequence == 1:
+            departure = first_stop.departure.time
+            if departure and departure <= updates.header.timestamp:
+                departed[trip_id] = departure
 
+    stopped_at = gtfs_realtime_pb2.VehiclePosition.STOPPED_AT
     reported = [
         OperatorVehicle(
             vehicle_id=entity.vehicle.vehicle.id,
@@ -146,6 +161,7 @@ def read_operator_feeds(
             lat=entity.vehicle.position.latitude,
             lon=entity.vehicle.position.longitude,
             seen_at=entity.vehicle.timestamp,
+            stopped_at=entity.vehicle.stop_id if entity.vehicle.current_status == stopped_at else "",
         )
         for entity in positions.entity
         if entity.HasField("vehicle")
@@ -160,7 +176,7 @@ def read_operator_feeds(
         if vehicle.trip_id:
             vehicle_of_trip.setdefault(vehicle.trip_id, vehicle.vehicle_id)
 
-    return OperatorFeeds(last_stop_arrival, vehicle_of_trip, vehicles)
+    return OperatorFeeds(last_stop_arrival, vehicle_of_trip, vehicles, departed)
 
 
 class Predictor:
@@ -180,20 +196,27 @@ class Predictor:
 
         for chain, service_day, predicted in self._around(now):
             midnight = int(service_day.timestamp())
-            prediction = _predict(chain, midnight, operator, now) if predicted else None
-            if prediction is not None:
-                newly_passed += _newly_passed(chain, service_day.date(), midnight, prediction, passed, now)
+            date = service_day.date()
+            # The chain's passed stops, by trip: those known, then those passed now.
+            known = {trip.trip_id: dict(passed.get((date, trip.trip_id), {})) for trip in chain.trips}
+            prediction = None
+            # A chain that is over is placed no more: a vehicle seen later on its path records nothing.
+            if predicted and not _over(chain, known):
+                prediction = _predict(chain, midnight, operator, now)
+                passed_now = _newly_passed(chain, date, midnight, prediction, known, now) if prediction else []
+                for stop in passed_now:
+                    known[stop.trip_id][stop.stop_index] = stop.passed_at
+                end = _ended(chain, date, midnight, operator, prediction, known, now)
+                if end is not None:
+                    known[end.trip_id][end.stop_index] = end.passed_at
+                    passed_now.append(end)
+                newly_passed += passed_now
 
             for index, trip in enumerate(chain.trips):
-                key = (service_day.date(), trip.trip_id)
-                times = dict(passed.get(key, {}))
-                times.update(
-                    (stop.stop_index, stop.passed_at)
-                    for stop in newly_passed
-                    if (stop.service_date, stop.trip_id) == key
-                )
                 delay = prediction.delays[index] if prediction is not None else None
-                _add_trip_update(message, chain, trip, delay, prediction, times, midnight, service_day, now)
+                _add_trip_update(
+                    message, chain, trip, delay, prediction, known[trip.trip_id], midnight, service_day, now
+                )
 
         return Refresh(message, newly_passed)
 
@@ -297,23 +320,80 @@ def _newly_passed(
     service_date: datetime.date,
     midnight: int,
     prediction: Prediction,
-    passed: PassedTimes,
+    known: Mapping[str, Mapping[int, int]],
     now: int,
 ) -> list[PassedStop]:
     """The stops the vehicle has passed that weren't known to be: each timed by the delay measured now, so a stop
-    passed between two refreshes gets the time the vehicle's lateness puts it at, never one after now."""
+    passed between two refreshes gets the time the vehicle's lateness puts it at, never one after now nor before the
+    stops before it. `known` holds the chain's passed stops by trip."""
     if prediction.placed_delay is None:
         return []
 
     newly = []
+    floor = 0
     for trip in chain.trips:
-        known = passed.get((service_date, trip.trip_id), {})
+        times = known[trip.trip_id]
         for stop_index in range(prediction.next_stop_index.get(trip.trip_id, 0)):
-            if stop_index not in known:
-                passed_at = min(now, midnight + trip.stops[stop_index].seconds + prediction.placed_delay)
-                newly.append(PassedStop(service_date, trip.trip_id, stop_index, passed_at))
+            if stop_index in times:
+                floor = max(floor, times[stop_index])
+                continue
+
+            measured = midnight + trip.stops[stop_index].seconds + prediction.placed_delay
+            passed_at = min(now, max(measured, floor))
+            newly.append(PassedStop(service_date, trip.trip_id, stop_index, passed_at))
+            floor = passed_at
 
     return newly
+
+
+def _end_index(trip: IndexTrip) -> int:
+    """The stop a trip ends at for passengers; for an internal trip, its last."""
+    return trip.published_to if trip.published_to is not None else len(trip.stops) - 1
+
+
+def _over(chain: IndexChain, known: Mapping[str, Mapping[int, int]]) -> bool:
+    final = chain.trips[-1]
+
+    return _end_index(final) in known[final.trip_id]
+
+
+def _ended(
+    chain: IndexChain,
+    service_date: datetime.date,
+    midnight: int,
+    operator: OperatorFeeds,
+    prediction: Prediction | None,
+    known: Mapping[str, Mapping[int, int]],
+    now: int,
+) -> PassedStop | None:
+    """The chain's last stop, passed, where the vehicle's own reports end the run though it wasn't placed there:
+    1. the vehicle stands at the last stop, or for a pull-out at its regular trip's first stop (the same stop or a
+       platform of the same name), timed at that report;
+    2. (reaching the last stop is `_newly_passed`'s;)
+    3. a pull-out's regular trip has left its first stop, timed at that departure.
+    A run can't end before it may start (EARLY_START_SECONDS before its schedule)."""
+    final = chain.trips[-1]
+    end = _end_index(final)
+    if end in known[final.trip_id] or now < midnight + chain.trips[0].stops[0].seconds - EARLY_START_SECONDS:
+        return None
+
+    link = chain.link
+    vehicle = prediction.vehicle if prediction is not None else None
+    if vehicle is None and link is not None:
+        vehicle = operator.vehicles.get(operator.vehicle_of_trip.get(link.trip_id, ""))
+
+    pull_out = chain.activity == "GF" and link is not None
+    end_stops = {final.stops[end].stop_id} | ({link.stop_id} if pull_out and link is not None else set())
+    if vehicle is not None and vehicle.stopped_at in end_stops:
+        ended_at = vehicle.seen_at or now
+    elif pull_out and link is not None and link.trip_id in operator.departed:
+        ended_at = operator.departed[link.trip_id]
+    else:
+        return None
+
+    floor = max((time for times in known.values() for time in times.values()), default=0)
+
+    return PassedStop(service_date, final.trip_id, end, min(now, max(ended_at, floor)))
 
 
 def _add_trip_update(
