@@ -54,7 +54,7 @@ class RealtimeConfig:
     chain_source: ChainSource
     feed_paths: tuple[str, ...]
     timezone: str
-    refresh_seconds: int = 10
+    refresh_seconds: int = 5
     index_check_seconds: int = 300
     # Where passed stops outlive a restart; without one, they are kept in memory only.
     passed_stops: PassedStopsStore | None = None

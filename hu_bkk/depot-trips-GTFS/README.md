@@ -11,7 +11,7 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
 | Feed | Where | Refreshed |
 | --- | --- | --- |
 | `gtfs_hu_bkv_depot-trips.zip` | `s3://$PUBLIC_BUCKET/$FEED_KEY`, served as [gy-mate.hu/gtfs/gtfs_hu_bkv_depot-trips.zip](https://gy-mate.hu/gtfs/gtfs_hu_bkv_depot-trips.zip) | every hour at :51 |
-| `hu_bkv_depot-trips` TripUpdates | [gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb](https://gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb) | every 10 s |
+| `hu_bkv_depot-trips` TripUpdates | [gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb](https://gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb) | every 5 s |
 
 ### How the schedule is made
 
@@ -49,7 +49,7 @@ vehicle's position along its depot runs. A pull-out follows the position of the 
 trip the run leads into. Layovers absorb delays between runs. The server reads yesterday's to tomorrow's runs from
 the database's `gtfs_schedule.realtime_trip_stops` view, so its trip IDs are always the zip's.
 
-Vehicles are placed from two sources every 10 s, the fresher report of each vehicle winning: BKK's GTFS-RT
+Vehicles are placed from two sources every 5 s, the fresher report of each vehicle winning: BKK's GTFS-RT
 VehiclePositions, and [Futár](https://opendata.bkk.hu/docs/futar-openapi.yaml)'s `vehicles-for-location`. Futár also
 has the trams without a trip, which VehiclePositions mostly leaves out, so a pull-in keeps its tram after the last
 regular trip. Either source may be down; the other then places the vehicles alone.
