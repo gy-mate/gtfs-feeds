@@ -15,15 +15,23 @@ from depot_trips_gtfs.gtfs import GtfsArchive, ShapePoint, Stop, TramFeed
 logger = logging.getLogger(__name__)
 
 QLEVER_OSM_URL = "https://qlever.dev/api/osm-planet"
+# The tram tracks within the area, joined at query time: QLever's OSM build no longer keeps which elements an area
+# contains (ogc:sfContains).
 TRAM_TRACKS_QUERY = """
 PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX osmrel: <https://www.openstreetmap.org/relation/>
-PREFIX ogc: <http://www.opengis.net/rdf#>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX spatialSearch: <https://qlever.cs.uni-freiburg.de/spatialSearch/>
 SELECT ?wkt WHERE {
-  osmrel:%(area_relation)d ogc:sfContains ?way .
   ?way osmkey:railway "tram" ;
        geo:hasGeometry/geo:asWKT ?wkt .
+  SERVICE spatialSearch: {
+    _:config spatialSearch:algorithm spatialSearch:libspatialjoin ;
+             spatialSearch:left ?wkt ;
+             spatialSearch:right ?area ;
+             spatialSearch:joinType spatialSearch:within .
+    { osmrel:%(area_relation)d geo:hasGeometry/geo:asWKT ?area . }
+  }
 }
 """
 USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
@@ -145,6 +153,12 @@ class ShapeBuilder:
             ]
             for a, b in zip(coordinates, coordinates[1:], strict=False):
                 graph.add_edge(a, b, metres=metres_between(*a, *b))
+
+        if graph.number_of_nodes() == 0:
+            logger.warning(
+                "QLever found no OSM tram tracks in relation %d; hops no regular trip runs get straight lines",
+                self.osm_area_relation,
+            )
 
         self._osm_tracks = graph
 
