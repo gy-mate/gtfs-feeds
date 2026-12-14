@@ -48,7 +48,9 @@ ROLLING_PAST_DAYS = 30
 # 4: each run published once a day, on its vehicle's service, where several of the day's services match it.
 # 5: shapes follow OSM's tram tracks again, and the tracks chosen in shape_hops.yaml; P08 and P15 corrected
 #    (December audit).
-BUILD_VERSION = 5
+# 6: runs start and end on the platforms the trams use at Nagykőrösi út / Határ út, Hidegkuti Nándor Stadion,
+#    Bosnyák tér and Magdolna utca (December audit).
+BUILD_VERSION = 6
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244
