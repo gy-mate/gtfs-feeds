@@ -382,13 +382,13 @@
     - "F02031" # Budafok kocsiszín
     - "091799" # Budafok kocsiszín
 
-# P15 (option B): Szépilona kocsiszín → Kamaraerdei Ifjúsági Park
+# P15 (option B): Szépilona kocsiszín → Kamaraerdei Ifjúsági Park, out of the depot straight to Budagyöngye, past
+# neither platform of Akadémia (December audit, S8).
 - from: "003109"
   to: "009677"
   stops:
     - "009640" # Szépilona kocsiszín
-    - "F00430" # Akadémia
-    - "F00167" # Budagyöngye
+    - "008731" # Budagyöngye
     - "F00163" # Nagyajtai utca
     - "F00409" # Szent János Kórház
     - "F00157" # Városmajor
@@ -963,8 +963,9 @@
     - "F01989" # Budafoki út / Szerémi sor
     - "F01998" # Újbuda-központ M
 
-# December P08: Móricz Zsigmond körtér M → Hungária kocsiszín, over Petőfi híd, then via Nagyvárad tér, Golgota tér,
-# Orczy tér and Salgótarjáni utca, as the Mester utca runs.
+# December P08: Móricz Zsigmond körtér M → Hungária kocsiszín, over Petőfi híd, then along Mester utca into Haller
+# utca as P17 does (all 19 trams in the December audit, S2), via Nagyvárad tér, Golgota tér, Orczy tér and
+# Salgótarjáni utca.
 - from: "003005"
   to: "003114"
   stops:
@@ -972,9 +973,9 @@
     - "F02153" # Budafoki út / Karinthy Frigyes út
     - "F02225" # Petőfi híd, budai hídfő
     - "F01374" # Boráros tér H
-    - "F01519" # Boráros tér H
-    - "F01388" # Haller utca / Soroksári út
-    - "F01391" # Haller utca / Mester utca
+    - "F01379" # Mester utca / Ferenc körút
+    - "F01382" # Bokréta utca
+    - "008702" # Ferencvárosi rendelőintézet
     - "F01512" # Balázs Béla utca
     - "F01246" # Nagyvárad tér M
     - "F01237" # Elnök utca

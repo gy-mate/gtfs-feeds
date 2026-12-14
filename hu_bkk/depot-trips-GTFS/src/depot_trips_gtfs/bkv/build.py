@@ -46,7 +46,9 @@ ROLLING_PAST_DAYS = 30
 # 2: paths chosen by the sheets' route lengths; runs under the line they run as; services by MR száma.
 # 3: runs to and from line 23's and line 1's termini (011491, 011575) take those termini's own stops.
 # 4: each run published once a day, on its vehicle's service, where several of the day's services match it.
-BUILD_VERSION = 4
+# 5: shapes follow OSM's tram tracks again, and the tracks chosen in shape_hops.yaml; P08 and P15 corrected
+#    (December audit).
+BUILD_VERSION = 5
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244

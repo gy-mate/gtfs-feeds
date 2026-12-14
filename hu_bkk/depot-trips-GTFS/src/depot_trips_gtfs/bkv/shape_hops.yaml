@@ -1,0 +1,105 @@
+# The OSM tracks chosen for hops between two stops, where neither a regular trip's shape nor the shortest path over
+# the tram tracks runs where the trams do. Each lists, in the direction of travel, the OSM nodes and ways the hop's
+# shape passes; the tracks between them are filled in over OSM's tram tracks.
+#
+# OSM's elements change, so they are read from one fixed extract:
+#   https://download.geofabrik.de/europe/hungary/hungary-260101.osm.pbf
+# After adding or changing an element, download it once and run
+#   depot-trips-gtfs BKV resolve-shape-hops --pbf hungary-260101.osm.pbf
+# It writes each element's points here (a way's in its own order; the build runs it either way). The build reads only
+# these points.
+- note: 'December audit S1 (L20): Savoya Park → Budafok kocsiszín, from the departure platform west past the arrival
+    platform (008864), then curving north into the depot.'
+  from: "008802"
+  to: "091799"
+  via:
+  - element: way/463653240
+    points:
+    - [47.4382799, 19.0365943]
+    - [47.4382077, 19.0366272]
+    - [47.4381441, 19.0366481]
+    - [47.4380566, 19.0366669]
+    - [47.437981, 19.0366802]
+    - [47.4375863, 19.0367632]
+    - [47.4370054, 19.0368813]
+  - element: node/698928735
+    points:
+    - [47.4389772, 19.036146]
+- note: 'December audit S4: Városház tér → Budafok kocsiszín, on the eastern track after Budafoki elágazás.'
+  from: F01905
+  to: "091799"
+  via:
+  - element: node/428853577
+    points:
+    - [47.4354788, 19.0363864]
+  - element: way/27035020
+    points:
+    - [47.4362959, 19.0372365]
+    - [47.4363782, 19.0373025]
+    - [47.4364451, 19.0373439]
+    - [47.4365329, 19.0373839]
+    - [47.4366285, 19.0374087]
+    - [47.4367045, 19.0374146]
+    - [47.4368116, 19.037403]
+    - [47.4369296, 19.0373679]
+    - [47.4371289, 19.0372508]
+- note: 'December audit S4: Városház tér → Gárdonyi tér and Szépilona, on the eastern track after Budafoki elágazás.'
+  from: F01905
+  to: F02029
+  via:
+  - element: node/428853577
+    points:
+    - [47.4354788, 19.0363864]
+  - element: way/27035020
+    points:
+    - [47.4362959, 19.0372365]
+    - [47.4363782, 19.0373025]
+    - [47.4364451, 19.0373439]
+    - [47.4365329, 19.0373839]
+    - [47.4366285, 19.0374087]
+    - [47.4367045, 19.0374146]
+    - [47.4368116, 19.037403]
+    - [47.4369296, 19.0373679]
+    - [47.4371289, 19.0372508]
+- note: 'December audit S3 (P17): Orczy tér → Salgótarjáni utca, straight on, without Magdolna utca.'
+  from: F01220
+  to: F01281
+  via:
+  - element: way/95194464
+    points:
+    - [47.4916113, 19.0886908]
+    - [47.4916976, 19.0886812]
+    - [47.491764, 19.0886826]
+    - [47.4918221, 19.0887157]
+    - [47.4918597, 19.0887619]
+    - [47.4918783, 19.0888042]
+    - [47.4919008, 19.0889215]
+    - [47.4918949, 19.0891161]
+- note: 'December audit S8 (P15): out of Szépilona kocsiszín straight to Budagyöngye. On to Nagyajtai utca, via the switch
+    (node 725159354) and way 1060156724, it runs as line 59 does, so that hop takes line 59''s shape.'
+  from: "009640"
+  to: "008731"
+  via:
+  - element: way/795822179
+    points:
+    - [47.5175659, 18.994875]
+    - [47.5175751, 18.9947981]
+    - [47.517604, 18.9946236]
+    - [47.5176301, 18.9945363]
+    - [47.5176599, 18.9944365]
+    - [47.5176864, 18.9943449]
+    - [47.5176972, 18.9942579]
+    - [47.5176987, 18.9942028]
+    - [47.5177009, 18.994131]
+  - element: way/58507830
+    points:
+    - [47.5175659, 18.994875]
+    - [47.517532, 18.9949938]
+    - [47.5175314, 18.9949969]
+    - [47.5174529, 18.9954413]
+    - [47.517372, 18.9957674]
+    - [47.5171468, 18.9964383]
+    - [47.5167631, 18.9973823]
+    - [47.5165413, 18.9979265]
+    - [47.5164093, 18.9982471]
+    - [47.5163067, 18.9984993]
