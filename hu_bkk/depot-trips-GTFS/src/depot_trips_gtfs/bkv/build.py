@@ -24,7 +24,7 @@ import httpx
 
 from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows, tram_network
 from depot_trips_gtfs.bkv.feed_store import BkkRows, FeedStore, ProcessedDay, SheetSource, content_sha256
-from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE
+from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE, load_shape_hops
 from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, run_ends
 from depot_trips_gtfs.bkv.sheet import read_sheet
 from depot_trips_gtfs.database import BuiltDay, engine_from_environment, upgrade
@@ -243,7 +243,9 @@ def process(archive: GtfsArchive, todo: list[SheetSource], downloads_dir: Path) 
             if trip.published
         }
     )
-    shapes = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION).build(sequences, SHAPE_ID_PREFIX)
+    shapes = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION, load_shape_hops()).build(
+        sequences, SHAPE_ID_PREFIX
+    )
 
     return Processed(days, feed, network.stops, shapes, _bkk_rows(archive, days, stop_rows(depot_stops)))
 

@@ -14,7 +14,7 @@ import httpx
 
 from depot_trips_gtfs.bkv.build import BUDAPEST_OSM_RELATION
 from depot_trips_gtfs.bkv.depots import DEPOT_CODE_PREFIX, DEPOTS, resolve_depot_stops, tram_network
-from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE
+from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE, load_shape_hops
 from depot_trips_gtfs.bkv.sheet import Activity, Chain, read_sheet
 from depot_trips_gtfs.gtfs import GtfsArchive, TramFeed
 from depot_trips_gtfs.observed import (
@@ -138,7 +138,7 @@ def verify_paths(gtfs_path: Path, sheet_path: Path, observed_gtfs_path: Path, sn
 
     sequences = {path for paths in planned.values() for path in paths}
     sequences |= {candidate for run in runs for candidate in run.candidates}
-    builder = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION)
+    builder = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION, load_shape_hops())
     shapes = {
         sequence: [(point.lat, point.lon) for point in shape.points]
         for sequence, shape in builder.build(sorted(sequences), SHAPE_ID_PREFIX).items()

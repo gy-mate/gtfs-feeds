@@ -40,7 +40,10 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
   database, with the rest of each vehicle's runs, for the realtime feed.
 - **What else.** Agency, routes and stops are copied from BKK's feed, as far as the trips use them, so
   apps that load both feeds show the depot trips under the familiar lines. Shapes come from BKK's shapes, and from
-  OSM's tram tracks (via [QLever](https://qlever.dev)) where no regular trip runs a stretch.
+  OSM's tram tracks (via [QLever](https://qlever.dev)) where no regular trip runs a stretch. Where neither runs
+  where the trams do, [`shape_hops.yaml`](src/depot_trips_gtfs/bkv/shape_hops.yaml) names the OSM nodes and ways a
+  hop between two stops passes. Their points are read once from a fixed OSM extract, named in the file, by
+  `depot-trips-gtfs BKV resolve-shape-hops`, and kept in the file, so the build never looks them up.
 
 ### How the realtime feed is made
 
@@ -110,6 +113,7 @@ BKK_API_KEY=… uv run depot-trips-gtfs BKV realtime --once TripUpdates.pb  # fr
 uv run depot-trips-gtfs BKV review-paths --gtfs budapest_gtfs.zip --sheet sheets/*.xlsx --out paths-report.json
 uv run depot-trips-gtfs BKV verify-paths --gtfs budapest_gtfs.zip --sheet sheet.xlsx \
   --observed-gtfs gtfs_valid_while_recording.zip --snapshots snapshots/ --out observed-report.json
+uv run depot-trips-gtfs BKV resolve-shape-hops --pbf hungary-260101.osm.pbf  # the extract shape_hops.yaml names
 uv run depot-trips-gtfs BKV foi --dry-run  # the request that is due, printed; with POSTGRES_HOST, from the real state
 uv run ruff format && uv run ruff check && uv run ty check && uv run pytest
 ```

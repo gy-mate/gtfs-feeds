@@ -45,6 +45,12 @@ def main() -> None:
     )
     review.add_argument("--out", type=Path, required=True, help="JSON report to write")
 
+    resolve = bkv_commands.add_parser(
+        "resolve-shape-hops",
+        help="write the points of shape_hops.yaml's OSM nodes and ways, read from the OSM extract its header names",
+    )
+    resolve.add_argument("--pbf", type=Path, required=True, help="that OSM extract (.osm.pbf), downloaded")
+
     verify = bkv_commands.add_parser(
         "verify-paths", help="compare the runs' paths with trams seen in recorded VehiclePositions snapshots"
     )
@@ -114,6 +120,11 @@ def _run(arguments: argparse.Namespace) -> None:
         from depot_trips_gtfs.bkv.review import review_paths
 
         review_paths(arguments.gtfs, arguments.sheet, arguments.out)
+
+    elif arguments.command == "resolve-shape-hops":
+        from depot_trips_gtfs.bkv.resolve_shape_hops import resolve_shape_hops
+
+        resolve_shape_hops(arguments.pbf)
 
     elif arguments.command == "verify-paths":
         from depot_trips_gtfs.bkv.verify import verify_paths

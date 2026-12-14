@@ -1,10 +1,12 @@
-"""Builds a shape for each stop sequence: from the feed's own shapes where a regular trip runs a hop, else over OSM's
-tram tracks (fetched from QLever), else a straight line."""
+"""Builds a shape for each stop sequence. Each hop between two stops follows the first of: the OSM tracks chosen for
+it, the feed's own shape where a regular trip runs it, the shortest path over OSM's tram tracks (fetched from
+QLever), a straight line."""
 
 import hashlib
 import logging
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import httpx
@@ -43,6 +45,10 @@ OSM_DETOUR_METRES = 300
 # shape_dist_traveled is written to a tenth of a metre, so points closer than this at a joint would share a distance.
 JOINT_SPACING_METRES = 0.5
 
+# A point a hop's shape must pass (an OSM node), or a stretch of track it must run along (an OSM way's points, in
+# either direction), as (lat, lon).
+type Anchor = tuple[tuple[float, float], ...]
+
 
 @dataclass(frozen=True)
 class Shape:
@@ -52,23 +58,35 @@ class Shape:
 
 
 class ShapeBuilder:
-    def __init__(self, archive: GtfsArchive, feed: TramFeed, stops: dict[str, Stop], osm_area_relation: int) -> None:
+    def __init__(
+        self,
+        archive: GtfsArchive,
+        feed: TramFeed,
+        stops: dict[str, Stop],
+        osm_area_relation: int,
+        hints: Mapping[tuple[str, str], tuple[Anchor, ...]] | None = None,
+    ) -> None:
+        """hints: for a hop (from stop ID, to stop ID), the anchors its shape passes in order."""
         self.archive = archive
         self.feed = feed
         self.stops = stops
         self.osm_area_relation = osm_area_relation
+        self.hints = hints or {}
         self._osm_tracks: networkx.Graph | None = None
 
     def build(self, stop_sequences: list[tuple[str, ...]], shape_id_prefix: str) -> dict[tuple[str, ...], Shape]:
         hops = {hop for sequence in stop_sequences for hop in zip(sequence, sequence[1:], strict=False)}
-        templates = self._hop_templates(hops)
+        templates = self._hop_templates(hops - self.hints.keys())
         feed_shapes = self.archive.shapes({shape_id for shape_id, _, _ in templates.values()})
 
         pieces = {}
-        sources = {"feed": 0, "OSM": 0, "straight line": 0}
+        sources = {"chosen tracks": 0, "feed": 0, "OSM": 0, "straight line": 0}
         for hop in sorted(hops):
             template = templates.get(hop)
-            if template is not None and template[0] in feed_shapes:
+            if hop in self.hints:
+                pieces[hop] = self._hinted_piece(*hop, self.hints[hop])
+                sources["chosen tracks"] += 1
+            elif template is not None and template[0] in feed_shapes:
                 shape_id, start, end = template
                 pieces[hop] = _slice(feed_shapes[shape_id], start, end)
                 sources["feed"] += 1
@@ -108,25 +126,57 @@ class ShapeBuilder:
 
     def _osm_piece(self, from_id: str, to_id: str) -> list[tuple[float, float]]:
         start, end = self.stops[from_id], self.stops[to_id]
-        straight = [(start.lat, start.lon), (end.lat, end.lon)]
+
+        return [
+            (start.lat, start.lon),
+            *self._track_route((start.lat, start.lon), (end.lat, end.lon)),
+            (end.lat, end.lon),
+        ]
+
+    def _hinted_piece(self, from_id: str, to_id: str, anchors: tuple[Anchor, ...]) -> list[tuple[float, float]]:
+        """From one stop to the other through each anchor in turn. A way is run from whichever of its ends is nearer
+        the point before it; the gaps between anchors are bridged over the tracks."""
+        start, end = self.stops[from_id], self.stops[to_id]
+        piece = [(start.lat, start.lon)]
+        for anchor in (*anchors, ((end.lat, end.lon),)):
+            points = list(anchor)
+            if metres_between(*piece[-1], *points[-1]) < metres_between(*piece[-1], *points[0]):
+                points.reverse()
+
+            for point in (*self._track_route(piece[-1], points[0]), *points):
+                if metres_between(*piece[-1], *point) >= JOINT_SPACING_METRES:
+                    piece.append(point)
+
+        if len(piece) == 1:
+            piece.append((end.lat, end.lon))
+
+        return piece
+
+    def _track_route(self, start: tuple[float, float], end: tuple[float, float]) -> list[tuple[float, float]]:
+        """The track points between two points along the shortest path over OSM's tram tracks; none where the tracks
+        can't be read, don't connect them, or only by a detour too long to be right."""
         tracks = self._tracks()
         if tracks is None or tracks.number_of_nodes() == 0:
-            return straight
+            return []
 
         start_node, end_node = _nearest(tracks, start), _nearest(tracks, end)
         try:
             route = networkx.shortest_path(tracks, start_node, end_node, weight="metres")
         except networkx.NetworkXNoPath:
-            return straight
+            return []
 
         route_metres = sum(tracks.edges[a, b]["metres"] for a, b in zip(route, route[1:], strict=False))
-        if (
-            route_metres
-            > metres_between(start.lat, start.lon, end.lat, end.lon) * OSM_DETOUR_FACTOR + OSM_DETOUR_METRES
-        ):
-            return straight
+        if route_metres > metres_between(*start, *end) * OSM_DETOUR_FACTOR + OSM_DETOUR_METRES:
+            return []
 
-        return [(start.lat, start.lon), *route, (end.lat, end.lon)]
+        # Track nodes can be far apart: where the nearest one lies beyond a point, along the track's first or last
+        # stretch, the route would run past the point and back.
+        if len(route) >= 2 and _alongside(start, route[0], route[1]):
+            route = route[1:]
+        if len(route) >= 2 and _alongside(end, route[-1], route[-2]):
+            route = route[:-1]
+
+        return route
 
     def _tracks(self) -> networkx.Graph | None:
         if self._osm_tracks is not None:
@@ -221,11 +271,26 @@ def _joined(shape_id: str, sequence: tuple[str, ...], pieces: dict, stops: dict[
     return Shape(shape_id, points, stop_distances)
 
 
-def _nearest(graph: networkx.Graph, stop: Stop) -> tuple[float, float]:
+def _nearest(graph: networkx.Graph, point: tuple[float, float]) -> tuple[float, float]:
+    lat, lon = point
+
     return min(
         graph.nodes,
-        key=lambda node: (node[0] - stop.lat) ** 2 + ((node[1] - stop.lon) * math.cos(math.radians(stop.lat))) ** 2,
+        key=lambda node: (node[0] - lat) ** 2 + ((node[1] - lon) * math.cos(math.radians(lat))) ** 2,
     )
+
+
+def _alongside(point: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> bool:
+    """The point lies alongside the stretch from a to b, between its ends rather than before a or past b."""
+    scale = math.cos(math.radians(a[0]))
+    east, north = (b[1] - a[1]) * scale, b[0] - a[0]
+    length_squared = east**2 + north**2
+    if length_squared == 0:
+        return False
+
+    along = ((point[1] - a[1]) * scale * east + (point[0] - a[0]) * north) / length_squared
+
+    return 0 < along < 1
 
 
 def metres_between(lat_a: float, lon_a: float, lat_b: float, lon_b: float) -> float:
