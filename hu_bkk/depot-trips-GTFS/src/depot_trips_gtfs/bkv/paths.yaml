@@ -24,7 +24,7 @@
     - F01491 # Ecseri út M
 
 # P01, as trams were seen running it on 2026-11-13 (D01): Bécsi út / Vörösvári út → Budafok kocsiszín via Széll Kálmán
-# tér and Villányi út.
+# tér and Villányi út. Only for sheets without route lengths: those with one take the entry after this.
 - from: "003070"
   to: "003107"
   stops:
@@ -52,6 +52,44 @@
     - "F02126" # Szüret utca
     - "F02146" # Tas vezér utca
     - "F02200" # Móricz Zsigmond körtér M
+    - "008593" # Móricz Zsigmond körtér M
+    - "F01997" # Újbuda-központ M
+    - "F02238" # Csonka János tér
+    - "F02004" # Hauszmann Alajos utca
+    - "F02010" # Etele út / Fehérvári út
+    - "F02240" # Kalotaszeg utca
+    - "F02013" # Andor utca
+    - "F02016" # Albertfalva kitérő
+    - "F02020" # Albertfalva utca
+    - "F02025" # Fonyód utca
+    - "F02031" # Budafok kocsiszín
+    - "091799" # Budafok kocsiszín
+
+# P01 for Útv. vez. QC89 (12,903 m): Bécsi út / Vörösvári út → Budafok kocsiszín down the Buda embankment via
+# Batthyány tér, Clark Ádám tér and Szent Gellért tér, as all 4 tracked runs went on 12-13 Dec at 20:54 and 00:08
+# (December audit, S5; 13,143 m, against 13,943 m via Széll Kálmán tér).
+- from: "003070"
+  to: "003107"
+  length: 12903
+  stops:
+    - "F00568" # Bécsi út / Vörösvári út
+    - "F00590" # Váradi utca
+    - "F00595" # Szent Margit Kórház
+    - "F00685" # Selmeci utca
+    - "F00599" # Katinyi mártírok parkja
+    - "F00136" # Kolosy tér
+    - "F00244" # Zsigmond tér
+    - "F00242" # Komjádi Béla utca
+    - "F00240" # Szent Lukács Gyógyfürdő
+    - "F00236" # Margit híd, budai hídfő H
+    - "069093" # Bem József tér
+    - "008750" # Batthyány tér M+H
+    - "F00051" # Halász utca
+    - "009676" # Clark Ádám tér
+    - "F00107" # Várkert Bazár
+    - "072935" # Rudas Gyógyfürdő
+    - "008590" # Szent Gellért tér - Műegyetem M
+    - "F02148" # Gárdonyi tér
     - "008593" # Móricz Zsigmond körtér M
     - "F01997" # Újbuda-központ M
     - "F02238" # Csonka János tér

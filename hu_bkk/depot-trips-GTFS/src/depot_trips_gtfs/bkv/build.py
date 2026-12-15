@@ -50,7 +50,8 @@ ROLLING_PAST_DAYS = 30
 #    (December audit).
 # 6: runs start and end on the platforms the trams use at Nagykőrösi út / Határ út, Hidegkuti Nándor Stadion,
 #    Bosnyák tér and Magdolna utca (December audit).
-BUILD_VERSION = 6
+# 7: P01 down the Buda embankment for Útv. vez. QC89.
+BUILD_VERSION = 7
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244
