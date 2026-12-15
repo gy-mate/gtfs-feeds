@@ -3,6 +3,10 @@ name: Update hu_funicular feed
 on:
   push:
     branches: main
+    paths:
+      - hu_funicular/**
+      - .github/workflows/hu_funicular.yaml
+  workflow_dispatch:
 
 defaults:
   run:

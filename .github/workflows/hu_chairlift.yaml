@@ -3,6 +3,10 @@ name: Update hu_chairlift feed
 on:
   push:
     branches: main
+    paths:
+      - hu_chairlift/**
+      - .github/workflows/hu_chairlift.yaml
+  workflow_dispatch:
 
 defaults:
   run:

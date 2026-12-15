@@ -3,6 +3,10 @@ name: Update hu_bahart-ferry feed
 on:
   push:
     branches: main
+    paths:
+      - hu_bahart-ferry/**
+      - .github/workflows/hu_bahart-ferry.yaml
+  workflow_dispatch:
 
 defaults:
   run:

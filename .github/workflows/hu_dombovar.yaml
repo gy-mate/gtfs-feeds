@@ -3,6 +3,10 @@ name: Update hu_dombovar feed
 on:
   push:
     branches: main
+    paths:
+      - hu_dombovar/**
+      - .github/workflows/hu_dombovar.yaml
+  workflow_dispatch:
 
 defaults:
   run:

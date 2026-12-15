@@ -3,6 +3,10 @@ name: Update de_faehreneuburg feed
 on:
   push:
     branches: main
+    paths:
+      - de_faehreneuburg/**
+      - .github/workflows/de_faehreneuburg.yaml
+  workflow_dispatch:
 
 defaults:
   run:

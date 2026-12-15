@@ -3,6 +3,10 @@ name: Update hu_urom feed
 on:
   push:
     branches: main
+    paths:
+      - hu_urom/**
+      - .github/workflows/hu_urom.yaml
+  workflow_dispatch:
 
 defaults:
   run:

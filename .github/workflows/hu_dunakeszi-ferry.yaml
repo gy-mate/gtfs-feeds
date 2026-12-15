@@ -3,6 +3,10 @@ name: Update hu_dunakeszi-ferry feed
 on:
   push:
     branches: main
+    paths:
+      - hu_dunakeszi-ferry/**
+      - .github/workflows/hu_dunakeszi-ferry.yaml
+  workflow_dispatch:
 
 defaults:
   run:

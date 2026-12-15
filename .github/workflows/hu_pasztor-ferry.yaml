@@ -3,6 +3,10 @@ name: Update hu_pasztor-ferry feed
 on:
   push:
     branches: main
+    paths:
+      - hu_pasztor-ferry/**
+      - .github/workflows/hu_pasztor-ferry.yaml
+  workflow_dispatch:
 
 defaults:
   run:
