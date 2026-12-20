@@ -51,7 +51,9 @@ ROLLING_PAST_DAYS = 30
 # 6: runs start and end on the platforms the trams use at Nagykőrösi út / Határ út, Hidegkuti Nándor Stadion,
 #    Bosnyák tér and Magdolna utca (December audit).
 # 7: P01 down the Buda embankment for Útv. vez. QC89.
-BUILD_VERSION = 7
+# 8: runs whose sheet names a timetable BKK's feed lacks go on their line's services of the day (line 4/6 from
+#    11 Dec 2026).
+BUILD_VERSION = 8
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244

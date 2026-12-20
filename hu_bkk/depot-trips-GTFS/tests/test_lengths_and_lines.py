@@ -249,9 +249,12 @@ PULL_OUT_END = 5 * 3600
 SERVICE_1, SERVICE_2 = "D21718AHCOE-0011", "D21718AHCOE-0021"
 
 
-def services_of_a_pull_out(first_trips: dict[str, tuple[str, str, int]]) -> list[tuple[str, bool]]:
+def services_of_a_pull_out(
+    first_trips: dict[str, tuple[str, str, int]], timetable_number: str = "D21718"
+) -> list[tuple[str, bool]]:
     """The services vehicle 5's pull-out to D is published on, when both services sharing its timetable run on the
-    day; `first_trips` holds each vehicle's first trip from D: trip_id → (service_id, Forg. szám, minutes later)."""
+    day; `first_trips` holds each vehicle's first trip from D: trip_id → (service_id, Forg. szám, minutes later), and
+    `timetable_number` is the sheet's MR száma for the run."""
     trips = {
         "W": (
             Trip("W", "3040", SERVICE_1, "D21718_3040_7_1", "", "", ""),
@@ -280,7 +283,7 @@ def services_of_a_pull_out(first_trips: dict[str, tuple[str, str, int]]) -> list
         to_name="D stop",
         start_seconds=PULL_OUT_END - 600,
         end_seconds=PULL_OUT_END,
-        timetable_number="D21718",
+        timetable_number=timetable_number,
     )
     rules = PublishingRules(frozenset({"G"}), {}, frozenset())
 
@@ -307,3 +310,10 @@ def test_a_vehicle_on_two_of_the_days_services_takes_the_run_on_the_one_it_meets
     first_trips = {"V5a": (SERVICE_1, "5", 9), "V5b": (SERVICE_2, "5", 1)}
 
     assert services_of_a_pull_out(first_trips) == [(SERVICE_2, True)]
+
+
+def test_a_run_whose_timetable_bkk_lacks_goes_on_its_lines_service_of_the_day() -> None:
+    # From 11 Dec 2026 line 4/6's sheets name timetable D25651, while BKK's feed runs D27745.
+    first_trips = {"V5": (SERVICE_1, "5", 1), "V6": (SERVICE_2, "6", 2)}
+
+    assert services_of_a_pull_out(first_trips, timetable_number="D25651") == [(SERVICE_1, True)]

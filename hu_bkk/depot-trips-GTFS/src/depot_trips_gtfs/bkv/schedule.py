@@ -1,4 +1,5 @@
-"""Turns the sheet's depot runs into trips on the BKK services that run the sheet's timetable variant."""
+"""Turns the sheet's depot runs into trips on the BKK services that run the sheet's timetable variant, or, where BKK's
+feed has no such service, on the services of their line that run on the sheet's day."""
 
 import logging
 import re
@@ -85,10 +86,17 @@ def chains_on_services(
             trips_by_line[(trip.service_id, block[1])].append(trip)
 
     services_by_route_variant = _services_by_route_variant(sheet, trips_by_line)
+    # On the sheet's own day, a run whose timetable BKK's feed doesn't have goes on its line's services of that day.
+    days_services_by_line = defaultdict(list)
+    if running is not None:
+        for service_id, line in sorted(trips_by_line):
+            days_services_by_line[line].append(service_id)
 
     instances = []
     for chain in sheet.chains_with_passengers:
-        services = services_by_route_variant.get(_service_key(chain.rows[0]), [])
+        services = services_by_route_variant.get(_service_key(chain.rows[0])) or days_services_by_line.get(
+            chain.route_id, []
+        )
         if not services:
             continue
 
@@ -144,7 +152,7 @@ def chains_on_services(
 
             instances.append(instance)
 
-    _log_variants_without_services(sheet, services_by_route_variant)
+    _log_variants_without_services(sheet, services_by_route_variant, set(days_services_by_line))
 
     return instances
 
@@ -201,16 +209,18 @@ def _services_by_route_variant(sheet: DepotSheet, trips_by_line: dict) -> dict[S
     return {key: sorted(service_ids) for key, service_ids in services.items()}
 
 
-def _log_variants_without_services(sheet: DepotSheet, services_by_route_variant: dict) -> None:
+def _log_variants_without_services(sheet: DepotSheet, services_by_route_variant: dict, lines_running: set[str]) -> None:
+    """Each of the sheet's variants no service runs: its runs go on the line's services of the day where the line runs
+    (BKV's sheets can name another timetable than BKK's feed, as line 4/6's from 11 Dec 2026), else they're left out."""
     missing = sorted({_service_key(row) for row in sheet.rows} - set(services_by_route_variant), key=str)
     for route_id, variant, timetable_number in missing:
         timetable = f" (timetable {timetable_number})" if timetable_number else ""
-        logger.warning(
-            "No service of line %s runs the sheet's variant %s%s; its depot runs are left out",
-            route_id,
-            variant,
-            timetable,
+        outcome = (
+            "they run on the line's services of the day instead"
+            if route_id in lines_running
+            else "its depot runs are left out"
         )
+        logger.warning("No service of line %s runs the sheet's variant %s%s; %s", route_id, variant, timetable, outcome)
 
 
 def _published_route_id(row: SheetRow, feed: TramFeed) -> str:
