@@ -6,18 +6,18 @@ readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
     "alembic>=1.20.1",
-    "boto3>=1.45.0",
+    "boto3>=1.45.9",
     "gtfs-realtime-bindings>=3.0.0",
-    "holidays>=0.110",
+    "holidays>=0.111",
     "httpx>=0.29.0",
     "networkx>=3.7",
     "openpyxl>=3.1.5",
-    "protobuf>=7.37.0",
-    "psycopg[binary]>=3.3.10",
+    "protobuf>=7.37.1",
+    "psycopg[binary]>=3.3.11",
     "pyyaml>=6.0.5",
     "sqlalchemy>=2.1.10",
-    "starlette>=1.10.0",
-    "uvicorn[standard]>=0.57.0",
+    "starlette>=1.11.2",
+    "uvicorn[standard]>=0.58.0",
 ]
 
 [project.scripts]
@@ -47,14 +47,14 @@ build-backend = "setuptools.build_meta"
 
 [dependency-groups]
 dev = [
-    "boto3-stubs[s3]>=1.44.23",
+    "boto3-stubs[s3]>=1.45.8",
     "osmium>=4.4.0",
     "pytest>=9.2.0",
-    "ruff>=0.17.7",
-    "ty>=1.4.0",
-    "types-openpyxl>=3.1.5.20261204",
-    "types-protobuf>=7.35.1.20261122",
-    "types-pyyaml>=6.0.12.20261206",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+    "types-openpyxl>=3.1.5.20261229",
+    "types-protobuf>=7.37.0.20261227",
+    "types-pyyaml>=6.0.12.20261229",
 ]
 
 [tool.setuptools.packages.find]
