@@ -17,7 +17,9 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
 
 - **Which days.** Each day has its own sheet (see below). Its runs go on the BKK service of that day whose
   `service_id` starts with the run's timetable, `MR száma` (e.g. `D21718`), and its variant, `MR típ` + `Nap-típ`
-  (e.g. `AHC`), on the vehicle's own line; sheets without `MR száma` match by variant alone. Days whose trips come out
+  (e.g. `AHC`), on the vehicle's own line; sheets without `MR száma` match by variant alone. Where no service of the
+  day matches (BKV's sheets can name another timetable than BKK's feed runs, as for lines 4 and 6 from 11 Dec 2026),
+  the run goes on its line's services of that day, the one its vehicle is on. Days whose trips come out
   the same on a BKK service share one service in the feed, named `<BKK service_id>_<first day>`.
 - **Which line.** A run is published under the line it is performed as, `Tev. visz.` (e.g. a line 4 vehicle's run as
   line 6), where BKK's feed has that line, and follows that line's and vehicle's (`Tev. forgsz.`) regular trip.
