@@ -172,7 +172,7 @@ class FeedShape(Base):
     __tablename__ = "shapes"
     __table_args__ = {"schema": GTFS_SCHEMA}
 
-    # BKV_DEPOT_<digest of its stops>: a shape never changes once made.
+    # BKV_DEPOT_<digest of its stops>: its points are rewritten whenever the shape is built.
     shape_id: Mapped[str] = mapped_column(primary_key=True)
 
 

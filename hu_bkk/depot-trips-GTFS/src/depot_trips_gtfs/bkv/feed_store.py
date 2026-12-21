@@ -94,8 +94,9 @@ class FeedStore:
         now: datetime.datetime,
         build_version: int = 1,
     ) -> None:
-        """In one transaction: replace the processed days, add what they use, drop the days before the window and the
-        shapes nothing uses any more, and merge the days into feed services again."""
+        """In one transaction: replace the processed days and the points of the shapes they use, add what else they
+        use, drop the days before the window and the shapes nothing uses any more, and merge the days into feed
+        services again."""
         with self.engine.begin() as connection:
             processed_dates = [day.sheet.day for day in days]
             connection.execute(delete(BuiltDay).where(BuiltDay.service_date.in_(processed_dates)))
@@ -121,7 +122,10 @@ class FeedStore:
                     for shape in used_shapes.values()
                     for sequence, point in enumerate(shape.points, start=1)
                 ]
-                connection.execute(upsert(FeedShapePoint).on_conflict_do_nothing(), points)
+                # A shape is named after its stops, so one drawn again along other tracks keeps its ID: its stored
+                # points are replaced whole, never merged with the new ones.
+                connection.execute(delete(FeedShapePoint).where(FeedShapePoint.shape_id.in_(used_shapes)))
+                connection.execute(insert(FeedShapePoint), points)
 
             for day in days:
                 assert feed is not None

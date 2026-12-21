@@ -1,5 +1,6 @@
 import datetime
 
+import pytest
 from alembic import command
 from sqlalchemy import Engine, select, text
 
@@ -272,6 +273,34 @@ def test_the_feeds_tables_and_views_follow_their_schema_to_gtfs_schedule(postgre
     with postgres_engine.connect() as connection:
         schemas = connection.scalars(text("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'gtfs%' ORDER BY 1"))
         assert list(schemas) == ["gtfs_realtime", "gtfs_schedule"]
+
+
+STRAIGHT = [ShapePoint(47.465755, 19.021871, 0.0), ShapePoint(47.5, 19.05, 4321.0)]
+ALONG_THE_TRACKS = [
+    ShapePoint(47.465755, 19.021871, 0.0),
+    ShapePoint(47.47, 19.03, 800.0),
+    ShapePoint(47.48, 19.04, 2100.0),
+    ShapePoint(47.5, 19.05, 4500.0),
+]
+
+
+@pytest.mark.parametrize(("before", "after"), [(STRAIGHT, ALONG_THE_TRACKS), (ALONG_THE_TRACKS, STRAIGHT)])
+def test_a_shape_drawn_again_replaces_its_stored_points(
+    postgres_engine: Engine, before: list[ShapePoint], after: list[ShapePoint]
+) -> None:
+    # Builds 5–7 kept the old points and added only the new drawing's extra ones, which made distances go back.
+    day = datetime.date(2026, 12, 8)
+    upgrade(postgres_engine)
+    store = FeedStore(postgres_engine)
+    for points in (before, after):
+        shapes = {SEQUENCE: Shape("BKV_DEPOT_abc", points, [0.0, points[-1].distance])}
+        store.load([pull_out(day)], FEED, STOPS, shapes, BKK, "2894.20261208", datetime.date(2026, 11, 1), NOW)
+
+    rows = store.files(FEED_INFO)["shapes.txt"][1]
+
+    assert [(float(row["shape_pt_lat"]), float(row["shape_dist_traveled"])) for row in rows] == [
+        (point.lat, point.distance) for point in after
+    ]
 
 
 def migrate(engine: Engine, step, revision: str) -> None:
