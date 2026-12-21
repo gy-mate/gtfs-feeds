@@ -23,7 +23,10 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
   line 6), where BKK's feed has that line, and follows that line's and vehicle's (`Tev. forgsz.`) regular trip.
 - **Every hour** the build fetches BKK's feed, processes the sheets of the days that are new, or whose sheet or BKK
   feed changed, and loads them into the app's PostgreSQL (its `gtfs_schedule` schema). It then writes the zip from the
-  database's views, and uploads it when it changed. Days already past are never built again, so the zip keeps the
+  database's views, and uploads it when it changed and both [gtfsclean](https://github.com/public-transport/gtfsclean)
+  (which Transitous reads every feed with) and MobilityData's
+  [GTFS validator](https://github.com/MobilityData/gtfs-validator) accept it: a parse failure or a validator error
+  stops the upload and is mailed as an error. Days already past are never built again, so the zip keeps the
   last 30 days even after BKK's feed drops them; older days are deleted. When the build's logic changes
   (`BUILD_VERSION`), the days BKK's feed still covers are built again.
 - **Which stops.** Each run's path goes over the tracks BKK's own tram trips use, with depot tracks, turns onto

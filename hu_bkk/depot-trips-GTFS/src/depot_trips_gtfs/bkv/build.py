@@ -5,7 +5,8 @@ Every run:
 2. processes it with the sheets of the days not built yet, or built from another sheet or BKK feed: days already
    past are never built again, so they stay after BKK's feed drops them;
 3. loads those days into the database, and drops the days before the rolling window;
-4. writes the zip from the database's views, and uploads it when it changed.
+4. writes the zip from the database's views, and uploads it when it changed and gtfsclean and MobilityData's GTFS
+   validator find no error in it (feed_checks.py).
 The realtime server reads the same database.
 """
 
@@ -28,6 +29,7 @@ from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE, load_shape_hops
 from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, run_ends
 from depot_trips_gtfs.bkv.sheet import read_sheet
 from depot_trips_gtfs.database import BuiltDay, engine_from_environment, upgrade
+from depot_trips_gtfs.feed_checks import feed_errors
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, write_feed
 from depot_trips_gtfs.notify import utc_now
 from depot_trips_gtfs.paths import PathFinder, load_overrides
@@ -298,6 +300,12 @@ def _upload_if_changed(store: FeedStore, files: dict, feed_path: Path, now: date
     if sha256 == store.last_export_sha256():
         logger.info("The feed hasn't changed; not uploading it")
 
+        return False
+
+    errors = feed_errors(feed_path)
+    for error in errors:
+        logger.error("Not uploading the feed: %s", error)
+    if errors:
         return False
 
     upload_file(feed_path, f"s3://{os.environ['PUBLIC_BUCKET']}/{os.environ['FEED_KEY']}", "application/zip")
