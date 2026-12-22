@@ -1405,6 +1405,47 @@
     - "F01396" # Müpa - Nemzeti Színház H
     - "F01401" # Közvágóhíd H
 
+# Straight-line hops review Q2 (your path; Útv. vez. YB07: 11,607 m): Közvágóhíd H → Zugló kocsiszín, the Christmas
+# tram's pull-in, along OSM ways 121097683, 465220754, 810863559, 1243398060, 95275881, 95194464, 366046311, 26642097
+# and 332350525, node 288169258, ways 95022735, 1074567663, 826619497 and 95211551, node 1104501602 and way
+# 442835586: up Soroksári út onto Haller utca, straight on at Orczy tér into Salgótarjáni utca, with line 37 to
+# Élessarok, then along Fehér út past Terebesi utca, whose tram stop no trip in BKK's feed serves, and Örs vezér tere
+# into the depot. Recorded trams went into the depot from the south this way (13–14 Nov, 10–15 Dec).
+- from: "003058"
+  to: "003110"
+  length: 11607
+  stops:
+    - "F01401" # Közvágóhíd H
+    - "F01397" # Müpa - Nemzeti Színház H
+    - "F01388" # Haller utca / Soroksári út
+    - "F01391" # Haller utca / Mester utca
+    - "F01512" # Balázs Béla utca
+    - "F01246" # Nagyvárad tér M
+    - "F01237" # Elnök utca
+    - "F01229" # Golgota tér
+    - "F01220" # Orczy tér
+    - "F01281" # Salgótarjáni utca, temető
+    - "F01279" # Asztalos Sándor út
+    - "F01271" # Hidegkuti Nándor Stadion
+    - "F01799" # Kőbányai garázs
+    - "F01856" # Pongrácz úti lakótelep
+    - "F01562" # Őrház
+    - "F01730" # Halom utca
+    - "F01728" # Kőbánya felső vasútállomás
+    - "F01626" # Élessarok
+    - "F01783" # Terebesi utca
+    - "047905" # Kincsem lakópark
+    - "F01863" # Fehér úti ipari park
+    - "008382" # Örs vezér tere M+H
+    - "F01757" # Örs vezér tere M+H
+    - "F02969" # Tihamér utca
+    - "F02753" # Pongrátz Gergely tér
+    - "F02972" # Jeszenák János utca
+    - "F02797" # Egressy tér
+    - "F02818" # Szugló utca / Nagy Lajos király útja
+    - "F02832" # Bosnyák tér
+    - "009645" # Zugló kocsiszín (kapu)
+
 # December P19 and length review L10 (Útv. vez. LP22, LP28, LP40, NP27, OP42, ST39, ST53, TM59: 694 m): Gárdonyi
 # tér → Gárdonyi tér, turning back on the crossover before Szent Gellért tér – Műegyetem M, without reaching it.
 - from: "F02149"
