@@ -6,7 +6,7 @@ import hashlib
 import logging
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 import httpx
@@ -18,15 +18,20 @@ logger = logging.getLogger(__name__)
 
 QLEVER_OSM_URL = "https://qlever.dev/api/osm-planet"
 # The tram tracks within the area, joined at query time: QLever's OSM build no longer keeps which elements an area
-# contains (ogc:sfContains).
+# contains (ogc:sfContains). Each way comes with its nodes' IDs as "<position>:<node ID>", one per point of its WKT.
 TRAM_TRACKS_QUERY = """
 PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX osmrel: <https://www.openstreetmap.org/relation/>
+PREFIX osmway: <https://www.openstreetmap.org/way/>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX spatialSearch: <https://qlever.cs.uni-freiburg.de/spatialSearch/>
-SELECT ?wkt WHERE {
+SELECT ?wkt (GROUP_CONCAT(?member; separator=" ") AS ?nodes) WHERE {
   ?way osmkey:railway "tram" ;
-       geo:hasGeometry/geo:asWKT ?wkt .
+       geo:hasGeometry/geo:asWKT ?wkt ;
+       osmway:member ?entry .
+  ?entry osmway:member_id ?node ;
+         osmway:member_pos ?position .
+  BIND(CONCAT(STR(?position), ":", REPLACE(STR(?node), "^.*/", "")) AS ?member)
   SERVICE spatialSearch: {
     _:config spatialSearch:algorithm spatialSearch:libspatialjoin ;
              spatialSearch:left ?wkt ;
@@ -35,6 +40,7 @@ SELECT ?wkt WHERE {
     { osmrel:%(area_relation)d geo:hasGeometry/geo:asWKT ?area . }
   }
 }
+GROUP BY ?way ?wkt
 """
 USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
 
@@ -195,15 +201,9 @@ class ShapeBuilder:
             self._osm_tracks = networkx.Graph()
             return self._osm_tracks
 
-        graph = networkx.Graph()
-        for binding in response.json()["results"]["bindings"]:
-            coordinates = [
-                (round(float(lat), 7), round(float(lon), 7))
-                for lon, lat in re.findall(r"(-?[\d.]+) (-?[\d.]+)", binding["wkt"]["value"])
-            ]
-            for a, b in zip(coordinates, coordinates[1:], strict=False):
-                graph.add_edge(a, b, metres=metres_between(*a, *b))
-
+        graph = track_graph(
+            (binding["wkt"]["value"], binding["nodes"]["value"]) for binding in response.json()["results"]["bindings"]
+        )
         if graph.number_of_nodes() == 0:
             logger.warning(
                 "QLever found no OSM tram tracks in relation %d; hops no regular trip runs get straight lines",
@@ -213,6 +213,31 @@ class ShapeBuilder:
         self._osm_tracks = graph
 
         return graph
+
+
+def track_graph(ways: Iterable[tuple[str, str]]) -> networkx.Graph:
+    """The tracks as a graph of points, from each way's WKT and its nodes ("<position>:<node ID>", one per point).
+    Ways meet where they share an OSM node: QLever may write one node's coordinates a 7th decimal apart in two ways,
+    so each node keeps the coordinates of the first way it appears in."""
+    graph = networkx.Graph()
+    located: dict[int, tuple[float, float]] = {}
+    for wkt, members in ways:
+        coordinates = [
+            (round(float(lat), 7), round(float(lon), 7)) for lon, lat in re.findall(r"(-?[\d.]+) (-?[\d.]+)", wkt)
+        ]
+        node_ids = [
+            int(node_id) for _, node_id in sorted(tuple(map(int, member.split(":"))) for member in members.split())
+        ]
+        if len(node_ids) != len(coordinates):
+            logger.warning("An OSM way has %d points but %d nodes; leaving it out", len(coordinates), len(node_ids))
+            continue
+
+        points = [located.setdefault(node_id, point) for node_id, point in zip(node_ids, coordinates, strict=True)]
+        for a, b in zip(points, points[1:], strict=False):
+            if a != b:
+                graph.add_edge(a, b, metres=metres_between(*a, *b))
+
+    return graph
 
 
 def _slice(points: list[ShapePoint], start: float, end: float) -> list[tuple[float, float]]:
