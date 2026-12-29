@@ -58,7 +58,9 @@ ROLLING_PAST_DAYS = 30
 # 9: a shape drawn again replaces its stored points (builds 5–7 had kept the old ones under the new ones).
 # 10: the Christmas tram's pull-in Közvágóhíd H → Zugló kocsiszín takes its own path, not line 1 and the line 3/69 stops
 #     at the Erzsébet királyné útja underpass (straight-line hops review Q2).
-BUILD_VERSION = 10
+# 11: shapes over OSM's tram tracks no longer turn back over a switch where there is another way; the straight-line hops
+#     run along the tracks picked for them, and line 24's pull-ins to Száva kocsiszín down Mester utca, as recorded.
+BUILD_VERSION = 11
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244

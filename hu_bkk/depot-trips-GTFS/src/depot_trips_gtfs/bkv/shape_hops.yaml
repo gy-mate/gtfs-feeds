@@ -8,8 +8,8 @@
 #   depot-trips-gtfs BKV resolve-shape-hops --pbf hungary-260101.osm.pbf
 # It writes each element's points here (a way's in its own order; the build runs it either way). The build reads only
 # these points.
-- note: 'December audit S1 (L20): Savoya Park → Budafok kocsiszín, from the departure platform west past the arrival
-    platform (008864), then curving north into the depot.'
+- note: 'December audit S1 (L20): Savoya Park → Budafok kocsiszín, from the departure platform west past the arrival platform
+    (008864), then curving north into the depot.'
   from: "008802"
   to: "091799"
   via:
@@ -103,3 +103,182 @@
     - [47.5165413, 18.9979265]
     - [47.5164093, 18.9982471]
     - [47.5163067, 18.9984993]
+- note: 'Straight-line hops H01: Széll Kálmán tér M → Nyúl utca, along the tracks all 26 recorded depot moves ran.'
+  from: F02476
+  to: F00425
+  via:
+  - element: node/690201067
+    points:
+    - [47.5073738, 19.0243708]
+  - element: node/725159218
+    points:
+    - [47.507701, 19.0219679]
+  - element: node/725159334
+    points:
+    - [47.5081445, 19.0213646]
+  - element: way/1057036142
+    points:
+    - [47.5081445, 19.0213646]
+    - [47.5081889, 19.0212918]
+    - [47.5082296, 19.0212144]
+    - [47.5082664, 19.0211327]
+    - [47.508299, 19.0210472]
+    - [47.5083272, 19.0209584]
+    - [47.5083509, 19.0208668]
+    - [47.5083689, 19.0207784]
+    - [47.5084649, 19.0200503]
+  - element: node/725159310
+    points:
+    - [47.5084649, 19.0200503]
+  - element: node/7655698270
+    points:
+    - [47.5084908, 19.0198549]
+- note: 'Straight-line hops H02: Mester utca / Könyves Kálmán körút → Ferencváros kocsiszín, from Mester utca over the southern
+    siding onto the eastbound track, as the recorded depot moves ran.'
+  from: F01506
+  to: "008153"
+  via:
+  - element: node/8402408100
+    points:
+    - [47.4697415, 19.0830337]
+  - element: node/693153018
+    points:
+    - [47.4694984, 19.0836916]
+  - element: node/1356381871
+    points:
+    - [47.4697177, 19.0844597]
+- note: 'Straight-line hops H03: Bajcsy-Zsilinszky Kórház → Élessarok, along the tracks all 26 recorded depot moves ran, on
+    the right-hand track.'
+  from: F01836
+  to: F01623
+  via:
+  - element: node/1356381474
+    points:
+    - [47.4798484, 19.1626082]
+  - element: node/1102551837
+    points:
+    - [47.4918182, 19.1447558]
+  - element: way/1074567658
+    points:
+    - [47.4918182, 19.1447558]
+    - [47.4919372, 19.1443588]
+    - [47.4919527, 19.1443007]
+    - [47.4920368, 19.1440569]
+    - [47.49207, 19.1439605]
+    - [47.4921113, 19.1438304]
+  - element: way/1074567661
+    points:
+    - [47.4921113, 19.1438304]
+    - [47.4921464, 19.1437124]
+    - [47.4921706, 19.1436105]
+    - [47.492192, 19.1435044]
+    - [47.492208, 19.1433882]
+    - [47.4922163, 19.1432684]
+    - [47.4922165, 19.1431504]
+  - element: way/121097569
+    points:
+    - [47.4922165, 19.1431504]
+    - [47.4922052, 19.1414542]
+    - [47.4921871, 19.1406022]
+    - [47.4921732, 19.1403668]
+    - [47.4921399, 19.1401483]
+  - element: way/95022707
+    points:
+    - [47.4921399, 19.1401483]
+    - [47.4920568, 19.1398196]
+    - [47.4919563, 19.1394971]
+    - [47.4918869, 19.1392828]
+    - [47.491816, 19.1391179]
+    - [47.4917603, 19.1389966]
+    - [47.4917454, 19.138963]
+    - [47.4917037, 19.1388687]
+    - [47.4916688, 19.1387897]
+  - element: node/1102551233
+    points:
+    - [47.4916688, 19.1387897]
+  - element: node/1356384017
+    points:
+    - [47.4911379, 19.1381712]
+- note: 'Straight-line hops H06 (as observed, 5 runs on 12 and 13 December): from Könyves Kálmán körút over the northern siding,
+    up Mester utca to the crossover (way 55112428), and back down on the other track.'
+  from: "008152"
+  to: F01506
+  via:
+  - element: way/54357770
+    points:
+    - [47.4697967, 19.0830925]
+    - [47.4697727, 19.0831091]
+    - [47.469718, 19.0831467]
+    - [47.4696896, 19.0831734]
+    - [47.4696654, 19.0831993]
+    - [47.4696247, 19.0832592]
+    - [47.4695901, 19.0833384]
+    - [47.4695781, 19.0833914]
+    - [47.4695759, 19.0834588]
+    - [47.4695733, 19.0835368]
+    - [47.469587, 19.0836473]
+  - element: node/693152970
+    points:
+    - [47.4714701, 19.0819498]
+  - element: node/693152990
+    points:
+    - [47.47115, 19.0822109]
+  - element: node/693152996
+    points:
+    - [47.4698435, 19.0829656]
+- note: 'Straight-line hops H07: from Könyves Kálmán körút over the northern siding and north along Mester utca.'
+  from: "008152"
+  to: F01507
+  via:
+  - element: way/54357770
+    points:
+    - [47.4697967, 19.0830925]
+    - [47.4697727, 19.0831091]
+    - [47.469718, 19.0831467]
+    - [47.4696896, 19.0831734]
+    - [47.4696654, 19.0831993]
+    - [47.4696247, 19.0832592]
+    - [47.4695901, 19.0833384]
+    - [47.4695781, 19.0833914]
+    - [47.4695759, 19.0834588]
+    - [47.4695733, 19.0835368]
+    - [47.469587, 19.0836473]
+  - element: node/685059014
+    points:
+    - [47.4697967, 19.0830925]
+  - element: node/693153040
+    points:
+    - [47.4701891, 19.0828114]
+- note: 'Straight-line hops H08 (as observed, 3 runs on 10, 11 and 15 December): up Mester utca to the crossover (way 55112428),
+    back down on the other track, and over the southern siding onto the eastbound track.'
+  from: F01507
+  to: "008153"
+  via:
+  - element: node/693152970
+    points:
+    - [47.4714701, 19.0819498]
+  - element: node/693152990
+    points:
+    - [47.47115, 19.0822109]
+  - element: node/693153024
+    points:
+    - [47.4697713, 19.083012]
+  - element: way/55112427
+    points:
+    - [47.4697713, 19.083012]
+    - [47.4697415, 19.0830337]
+    - [47.4696694, 19.0830864]
+    - [47.4696279, 19.0831177]
+    - [47.4695887, 19.0831586]
+    - [47.4695566, 19.0832067]
+    - [47.469533, 19.0832649]
+    - [47.469509, 19.0833504]
+    - [47.4694917, 19.0834509]
+    - [47.4694872, 19.0835953]
+    - [47.4694984, 19.0836916]
+  - element: node/693153018
+    points:
+    - [47.4694984, 19.0836916]
+  - element: node/1356381871
+    points:
+    - [47.4697177, 19.0844597]

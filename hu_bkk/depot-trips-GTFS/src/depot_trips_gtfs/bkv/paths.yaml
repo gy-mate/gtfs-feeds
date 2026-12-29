@@ -821,6 +821,36 @@
     - "F01398" # Vágóhíd utca
     - "F01506" # Mester utca / Könyves Kálmán körút
 
+# Straight-line hops H04 (as observed; Útv. vez. YP11: 9,431 m): line 24 pull-ins Közvágóhíd H → Száva kocsiszín, along
+# L16's path to Mester utca / Könyves Kálmán körút, then straight on to Koppány utca and along Határ út, without
+# Gubacsi út / Határ út's other platform F01439, as tram 5096 ran it on 2026-12-12 at 00:09. The path found before,
+# along Könyves Kálmán körút to 008153 and back, is only 8,102 m.
+- from: "003058"
+  to: "003113"
+  length: 9431
+  stops:
+    - "F01401" # Közvágóhíd H
+    - "F01397" # Müpa - Nemzeti Színház H
+    - "F01388" # Haller utca / Soroksári út
+    - "F01393" # Haller utca / Mester utca
+    - "F01398" # Vágóhíd utca
+    - "F01506" # Mester utca / Könyves Kálmán körút
+    - "F01341" # Koppány utca
+    - "040525" # Hentes utca
+    - "F01414" # Magyar Aszfalt
+    - "F01349" # Kén utca
+    - "F01421" # Illatos út
+    - "F01427" # Timót utca
+    - "F01357" # Fegyvergyár utca
+    - "F01436" # Gubacsi út / Határ út
+    - "F01442" # Ősz utca
+    - "F01445" # Jókai Mór utca / Határ út
+    - "F01448" # Mártírok útja / Határ út
+    - "F01454" # Nagykőrösi út / Határ út
+    - "F01457" # Mészáros Lőrinc utca
+    - "F01461" # Határ út M
+    - "044127" # Száva kocsiszín
+
 # Line 2/24 pull-outs Mester utca / Könyves Kálmán körút → Közvágóhíd H, as trams were seen running it on 2026-11-14:
 # along Haller utca and Soroksári út to F01401, where the vehicles' first trips start.
 - from: "F01507"
