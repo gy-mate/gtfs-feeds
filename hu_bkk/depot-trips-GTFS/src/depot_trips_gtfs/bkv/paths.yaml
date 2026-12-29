@@ -851,6 +851,99 @@
     - "F01461" # Határ út M
     - "044127" # Száva kocsiszín
 
+# The other pull-ins to Száva kocsiszín by Gubacsi út go from F01436 straight on to Ősz utca too, not to the platform
+# F01439, where line 3 ends: the trams recorded on these runs (2026-12-10 to 13) all stayed 35 m or more north of it.
+# Lines 51 and 51A (Útv. vez. YP34: 6,988 m):
+- from: "008278"
+  to: "003113"
+  length: 6988
+  stops:
+    - "F01506" # Mester utca / Könyves Kálmán körút
+    - "F01341" # Koppány utca
+    - "040525" # Hentes utca
+    - "F01414" # Magyar Aszfalt
+    - "F01349" # Kén utca
+    - "F01421" # Illatos út
+    - "F01427" # Timót utca
+    - "F01357" # Fegyvergyár utca
+    - "F01436" # Gubacsi út / Határ út
+    - "F01442" # Ősz utca
+    - "F01445" # Jókai Mór utca / Határ út
+    - "F01448" # Mártírok útja / Határ út
+    - "F01454" # Nagykőrösi út / Határ út
+    - "F01457" # Mészáros Lőrinc utca
+    - "F01461" # Határ út M
+    - "044127" # Száva kocsiszín
+
+# Line 19 (Útv. vez. CEL5: 8,009 m), after its run from Bécsi út / Vörösvári út:
+- from: "008071"
+  to: "003113"
+  length: 8009
+  stops:
+    - "F01503" # Ferencváros vá. - Málenkij Robot Eh.
+    - "008152" # Mester utca / Könyves Kálmán körút
+    - "F01506" # Mester utca / Könyves Kálmán körút
+    - "F01341" # Koppány utca
+    - "040525" # Hentes utca
+    - "F01414" # Magyar Aszfalt
+    - "F01349" # Kén utca
+    - "F01421" # Illatos út
+    - "F01427" # Timót utca
+    - "F01357" # Fegyvergyár utca
+    - "F01436" # Gubacsi út / Határ út
+    - "F01442" # Ősz utca
+    - "F01445" # Jókai Mór utca / Határ út
+    - "F01448" # Mártírok útja / Határ út
+    - "F01454" # Nagykőrösi út / Határ út
+    - "F01457" # Mészáros Lőrinc utca
+    - "F01461" # Határ út M
+    - "044127" # Száva kocsiszín
+
+# Line 19 (Útv. vez. CEL3: 20,527 m), the two in one:
+- from: "003070"
+  to: "003113"
+  length: 20527
+  stops:
+    - "F00569" # Bécsi út / Vörösvári út
+    - "F00587" # Óbudai rendelőintézet
+    - "F00615" # Flórián tér
+    - "F00629" # Szentlélek tér H
+    - "F02528" # Népfürdő utca / Árpád híd
+    - "F02600" # Göncz Árpád városközpont M
+    - "F02643" # Honvédkórház
+    - "F02596" # Lehel utca / Róbert Károly körút
+    - "F02632" # Vágány utca / Róbert Károly körút
+    - "F02894" # Kacsóh Pongrác út
+    - "F02923" # Erzsébet királyné útja, aluljáró
+    - "F02979" # Ajtósi Dürer sor
+    - "F02731" # Zugló vasútállomás
+    - "F02744" # Egressy út / Hungária körút
+    - "F01322" # Puskás Ferenc Stadion M
+    - "F01329" # Hős utca
+    - "008262" # Hidegkuti Nándor Stadion
+    - "008148" # Kőbányai út / Könyves Kálmán körút
+    - "008146" # Vajda Péter utca
+    - "F01286" # Népliget M
+    - "F01498" # Albert Flórián út
+    - "F01503" # Ferencváros vá. - Málenkij Robot Eh.
+    - "008152" # Mester utca / Könyves Kálmán körút
+    - "F01506" # Mester utca / Könyves Kálmán körút
+    - "F01341" # Koppány utca
+    - "040525" # Hentes utca
+    - "F01414" # Magyar Aszfalt
+    - "F01349" # Kén utca
+    - "F01421" # Illatos út
+    - "F01427" # Timót utca
+    - "F01357" # Fegyvergyár utca
+    - "F01436" # Gubacsi út / Határ út
+    - "F01442" # Ősz utca
+    - "F01445" # Jókai Mór utca / Határ út
+    - "F01448" # Mártírok útja / Határ út
+    - "F01454" # Nagykőrösi út / Határ út
+    - "F01457" # Mészáros Lőrinc utca
+    - "F01461" # Határ út M
+    - "044127" # Száva kocsiszín
+
 # Line 2/24 pull-outs Mester utca / Könyves Kálmán körút → Közvágóhíd H, as trams were seen running it on 2026-11-14:
 # along Haller utca and Soroksári út to F01401, where the vehicles' first trips start.
 - from: "F01507"
@@ -893,7 +986,6 @@
     - "F01357" # Fegyvergyár utca
     - "F01436" # Gubacsi út / Határ út
     - "F01438" # Gubacsi út / Határ út
-    - "F01439" # Gubacsi út / Határ út
     - "F01442" # Ősz utca
     - "F01445" # Jókai Mór utca / Határ út
     - "F01448" # Mártírok útja / Határ út
