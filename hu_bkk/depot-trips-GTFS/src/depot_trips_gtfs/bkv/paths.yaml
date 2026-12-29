@@ -1,5 +1,6 @@
 # Paths of depot runs the tram network alone can't settle, keyed by the sheet's start and end codes.
 # Each lists the GTFS stop_ids the run passes, both ends included. `bkk-review-paths` lists the pairs still open.
+# A stop BKK's feed has only for part of the year stays here: the build skips it while the feed lacks it.
 
 # Line 3: Ecseri út M → Kápolna utca, on line 3's tracks, then the disused Kápolna utca tram stop.
 - from: "011759"
@@ -1410,7 +1411,8 @@
 # and 332350525, node 288169258, ways 95022735, 1074567663, 826619497 and 95211551, node 1104501602 and way
 # 442835586: up Soroksári út onto Haller utca, straight on at Orczy tér into Salgótarjáni utca, with line 37 to
 # Élessarok, then along Fehér út past Terebesi utca, whose tram stop no trip in BKK's feed serves, and Örs vezér tere
-# into the depot. Recorded trams went into the depot from the south this way (13–14 Nov, 10–15 Dec).
+# into the depot. Recorded trams went into the depot from the south this way (13–14 Nov, 10–15 Dec). BKK's feed had
+# Terebesi utca's stop this way, F01783, in mid-December 2026, but no longer on the 29th.
 - from: "003058"
   to: "003110"
   length: 11607

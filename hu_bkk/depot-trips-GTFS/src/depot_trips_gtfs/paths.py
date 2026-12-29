@@ -5,7 +5,7 @@ import math
 import statistics
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, replace
 from itertools import islice
 from pathlib import Path
 from typing import Literal
@@ -317,7 +317,7 @@ class RunEnds:
 class PathFinder:
     def __init__(self, network: TramNetwork, overrides: dict[tuple[str, str], tuple[Override, ...]]) -> None:
         self.network = network
-        self.overrides = overrides
+        self.overrides = _with_known_stops(overrides, network)
         # The track inside each depot's grounds, by its gate stop; see learn_depot_allowances.
         self.depot_allowances: dict[str, float] = {}
         self._resolved: dict[RunEnds, Resolution] = {}
@@ -586,6 +586,32 @@ def load_overrides(path: Path) -> dict[tuple[str, str], tuple[Override, ...]]:
         )
 
     return {pair: tuple(paths) for pair, paths in overrides.items()}
+
+
+def _with_known_stops(
+    overrides: dict[tuple[str, str], tuple[Override, ...]], network: TramNetwork
+) -> dict[tuple[str, str], tuple[Override, ...]]:
+    """The paths file's paths without the stops the feed doesn't have now: BKK's leaves some out for part of the year.
+    The runs pass them without stopping. A path left with fewer than two stops is no path."""
+    known = {}
+    for (from_code, to_code), paths in overrides.items():
+        kept = []
+        for path in paths:
+            stop_ids = tuple(stop_id for stop_id in path.stop_ids if stop_id in network.stops)
+            if len(stop_ids) < len(path.stop_ids):
+                logger.warning(
+                    "The paths file's path from %s to %s passes stops the feed doesn't have now; skipping them: %s",
+                    from_code,
+                    to_code,
+                    ", ".join(stop_id for stop_id in path.stop_ids if stop_id not in network.stops),
+                )
+            if len(stop_ids) >= 2 or stop_ids == path.stop_ids:
+                kept.append(replace(path, stop_ids=stop_ids))
+
+        if kept:
+            known[(from_code, to_code)] = tuple(kept)
+
+    return known
 
 
 def distance_metres(a: Stop, b: Stop) -> float:

@@ -6,6 +6,7 @@ import datetime
 from array import array
 
 import openpyxl
+import pytest
 
 from depot_trips_gtfs.bkv.depots import PublishingRules
 from depot_trips_gtfs.bkv.schedule import _link, _published_route_id, _services_by_route_variant, chains_on_services
@@ -105,6 +106,23 @@ def test_a_path_from_the_paths_file_that_misfits_is_flagged() -> None:
 
     assert (fitting.status, fitting.length_off) == ("override", False)
     assert (misfit.status, misfit.stop_ids, misfit.length_off) == ("override", ("A", "B", "D"), True)
+
+
+def test_a_path_from_the_paths_file_skips_the_stops_the_feed_lacks_now(caplog: pytest.LogCaptureFixture) -> None:
+    paths = finder(overrides={("A", "D"): (Override(("A", "GONE", "B", "D"), 1000),)})
+
+    resolution = paths.resolve("A", "A stop", "D", "D stop", 240, 1000)
+
+    assert (resolution.status, resolution.stop_ids) == ("override", ("A", "B", "D"))
+    assert "A to D" in caplog.text and "GONE" in caplog.text
+
+
+def test_a_path_from_the_paths_file_with_no_two_stops_left_is_left_to_the_network() -> None:
+    paths = finder(lines=("X",), overrides={("A", "D"): (Override(("GONE", "D")),)})
+
+    resolution = paths.resolve("A", "A stop", "D", "D stop", 240)
+
+    assert (resolution.status, resolution.stop_ids) == ("unique", ("A", "B", "D"))
 
 
 def test_a_stop_that_doesnt_exist_is_skipped_and_its_hops_joined() -> None:
