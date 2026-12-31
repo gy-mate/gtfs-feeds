@@ -94,9 +94,9 @@ class FeedStore:
         now: datetime.datetime,
         build_version: int = 1,
     ) -> None:
-        """In one transaction: replace the processed days and the points of the shapes they use, add what else they
-        use, drop the days before the window and the shapes nothing uses any more, and merge the days into feed
-        services again."""
+        """In one transaction: replace the processed days and the points of the shapes they use, measure the other days'
+        trips along those shapes again, add what else the processed days use, drop the days before the window and the
+        shapes nothing uses any more, and merge the days into feed services again."""
         with self.engine.begin() as connection:
             processed_dates = [day.sheet.day for day in days]
             connection.execute(delete(BuiltDay).where(BuiltDay.service_date.in_(processed_dates)))
@@ -126,6 +126,7 @@ class FeedStore:
                 # points are replaced whole, never merged with the new ones.
                 connection.execute(delete(FeedShapePoint).where(FeedShapePoint.shape_id.in_(used_shapes)))
                 connection.execute(insert(FeedShapePoint), points)
+                _measure_trips_again(connection, used_shapes.values())
 
             for day in days:
                 assert feed is not None
@@ -300,6 +301,35 @@ def _chain(rows: list) -> IndexChain:
         route_id=first["route_id"],
         link=link,
         trips=tuple(trips),
+    )
+
+
+def _measure_trips_again(connection, shapes: Iterable[Shape]) -> None:
+    """Set the stored trips' stop distances to those along the shapes as drawn now. Trips sharing a shape pass the same
+    stops; were their distances of different drawings, apps would place some trips' stops wrongly."""
+    stop_distances = [
+        (shape.shape_id, position, _decimal(distance, 1))
+        for shape in shapes
+        for position, distance in enumerate(shape.stop_distances)
+    ]
+    shape_ids, positions, distances = zip(*stop_distances, strict=True)
+    connection.execute(
+        text(
+            f"""
+            UPDATE {GTFS_SCHEMA}.trip_stops
+            SET shape_dist_traveled = drawn.distance
+            FROM {GTFS_SCHEMA}.trips,
+                 unnest(
+                     CAST(:shape_ids AS text[]), CAST(:positions AS integer[]), CAST(:distances AS numeric[])
+                 ) AS drawn (shape_id, position, distance)
+            WHERE trips.shape_id = drawn.shape_id
+              AND trip_stops.service_date = trips.service_date
+              AND trip_stops.trip_key = trips.trip_key
+              AND trip_stops.stop_index = trips.published_from + drawn.position
+              AND trip_stops.shape_dist_traveled IS DISTINCT FROM drawn.distance
+            """
+        ),
+        {"shape_ids": list(shape_ids), "positions": list(positions), "distances": list(distances)},
     )
 
 

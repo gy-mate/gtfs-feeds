@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 
 import pytest
 from alembic import command
@@ -300,6 +301,29 @@ def test_a_shape_drawn_again_replaces_its_stored_points(
 
     assert [(float(row["shape_pt_lat"]), float(row["shape_dist_traveled"])) for row in rows] == [
         (point.lat, point.distance) for point in after
+    ]
+
+
+def test_a_shape_drawn_again_measures_the_other_days_trips_again(postgres_engine: Engine) -> None:
+    first_day, second_day = datetime.date(2026, 12, 8), datetime.date(2026, 12, 9)
+    upgrade(postgres_engine)
+    store = FeedStore(postgres_engine)
+    for day, points in ((first_day, STRAIGHT), (second_day, ALONG_THE_TRACKS)):
+        shapes = {SEQUENCE: Shape("BKV_DEPOT_abc", points, [0.0, points[-1].distance])}
+        store.load([pull_out(day)], FEED, STOPS, shapes, BKK, "2894.20261208", datetime.date(2026, 11, 1), NOW)
+
+    with postgres_engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT service_date, stop_index, shape_dist_traveled FROM gtfs_schedule.trip_stops "
+                "ORDER BY service_date, stop_index"
+            )
+        ).all()
+
+    assert [tuple(row) for row in rows] == [
+        (day, stop_index, distance)
+        for day in (first_day, second_day)
+        for stop_index, distance in ((0, None), (1, Decimal("0.0")), (2, Decimal("4500.0")))
     ]
 
 
