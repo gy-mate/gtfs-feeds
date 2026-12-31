@@ -8,23 +8,33 @@
 # After adding or changing an element, download it once and run
 #   depot-trips-gtfs BKV resolve-shape-hops --pbf hungary-260101.osm.pbf
 # It writes each element's points here (a way's in its own order; the build runs it either way).
-- note: 'December audit S1 (L20): Savoya Park → Budafok kocsiszín, from the departure platform west past the arrival platform
-    (008864), then curving north into the depot.'
+- note: 'Savoya Park → Budafok kocsiszín: from the departure platform over the crossover onto the right-hand track, then west
+    and curving north into the depot.'
   from: "008802"
   to: "091799"
   via:
-  - element: way/463653240
+  - element: way/55728744
     points:
-    - [47.4382799, 19.0365943]
-    - [47.4382077, 19.0366272]
-    - [47.4381441, 19.0366481]
-    - [47.4380566, 19.0366669]
-    - [47.437981, 19.0366802]
-    - [47.4375863, 19.0367632]
-    - [47.4370054, 19.0368813]
-  - element: node/698928735
+    - [47.4359736, 19.041932]
+    - [47.4359936, 19.0418477]
+    - [47.4360113, 19.0417994]
+    - [47.4360325, 19.0417366]
+    - [47.4360493, 19.0416667]
+- note: 'Határ út M, towards the depot: over the switch onto the only track that leads to Száva kocsiszín. Line 42''s own
+    trips use the track beside it, which ends at the stop.'
+  from: F01457
+  to: F01461
+  via:
+  - element: node/1018970848
     points:
-    - [47.4389772, 19.036146]
+    - [47.4647118, 19.1263711]
+- note: 'Határ út M, from the depot: the same track back.'
+  from: F01461
+  to: F01458
+  via:
+  - element: node/1018970848
+    points:
+    - [47.4647118, 19.1263711]
 - note: 'December audit S4: Városház tér → Budafok kocsiszín, on the eastern track after Budafoki elágazás.'
   from: F01905
   to: "091799"
