@@ -1,0 +1,36 @@
+# On the 1st, 11th and 21st at 04:37: one small request with the FairwayMapper key, which expires when it isn't used for
+# a while. The build only asks that server when the other Overpass servers fail. A refused key is mailed as an error.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: depot-trips-gtfs-use-overpass-key
+  namespace: depot-trips-gtfs
+spec:
+  schedule: "37 4 1,11,21 * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # The command itself tries again.
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: use-overpass-key
+              image: ${IMAGE}
+              command: ["depot-trips-gtfs", "BKV", "use-overpass-key"]
+              envFrom:
+                - configMapRef:
+                    name: depot-trips-gtfs
+                - secretRef:
+                    name: depot-trips-gtfs
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 256Mi

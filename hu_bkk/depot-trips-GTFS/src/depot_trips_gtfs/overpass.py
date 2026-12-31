@@ -21,6 +21,8 @@ ANSWER_TIMEOUT = httpx.Timeout(60, connect=10)
 ROUND_WAITS_SECONDS = (30, 120)
 # Servers follow OSM's edits a few minutes late. One farther behind the date asked for doesn't know that date yet.
 MOST_BEHIND = datetime.timedelta(days=1)
+# Asks for the ID of Budapest's boundary only.
+SMALL_QUERY = "relation(37244);out ids;"
 
 
 class OverpassError(Exception):
@@ -29,6 +31,10 @@ class OverpassError(Exception):
 
 class _UnusableAnswerError(Exception):
     """Why one server's answer can't be used, without its address."""
+
+
+class _RefusedError(_UnusableAnswerError):
+    """The server turned the request away: its API key is wrong, expired or revoked."""
 
 
 def ask(statements: str, as_of: datetime.datetime | None = None) -> list[dict]:
@@ -63,13 +69,46 @@ def ask(statements: str, as_of: datetime.datetime | None = None) -> list[dict]:
     )
 
 
-def _servers() -> list[tuple[str, str]]:
+def use_key() -> None:
+    """Ask the servers that need the API key for next to nothing: a key expires when it isn't used for a while, and
+    `ask` only gets to them when the others fail. A refused key is an error; a server that doesn't answer isn't."""
+    servers = _servers(with_key_only=True)
+    if not servers:
+        logger.info("No Overpass server with an API key to use")
+
+    for host, url in servers:
+        _use_key_at(host, url)
+
+
+def _use_key_at(host: str, url: str) -> None:
+    for wait_seconds in (*ROUND_WAITS_SECONDS, None):
+        try:
+            _ask_server(url, f"[out:json][timeout:{SERVER_SECONDS}];{SMALL_QUERY}", None)
+        except _RefusedError as error:
+            logger.error("Overpass at %s refuses the API key (%s): create a new one, see the README", host, error)
+
+            return
+        except _UnusableAnswerError as error:
+            logger.warning("Overpass at %s didn't answer: %s", host, error)
+        else:
+            logger.info("Overpass at %s accepts the API key", host)
+
+            return
+
+        if wait_seconds is not None:
+            time.sleep(wait_seconds)
+
+    logger.warning("The API key of Overpass at %s wasn't used this time", host)
+
+
+def _servers(with_key_only: bool = False) -> list[tuple[str, str]]:
     """Each server's host and the address it takes queries at, in the order to ask them. Those that need the API key are
     left out while it is empty."""
     key = os.environ["FAIRWAYMAPPER_API_KEY"]
     servers = []
     for address in os.environ["OVERPASS_URLS"].split():
-        if "{key}" in address and not key:
+        needs_key = "{key}" in address
+        if (needs_key and not key) or (with_key_only and not needs_key):
             continue
 
         url = address.replace("{key}", urllib.parse.quote(key, safe="")).rstrip("/") + "/interpreter"
@@ -84,6 +123,9 @@ def _ask_server(url: str, query: str, as_of: datetime.datetime | None) -> list[d
     except httpx.HTTPError as error:
         # Its message may hold the address.
         raise _UnusableAnswerError(type(error).__name__) from None
+
+    if response.status_code in (httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN):
+        raise _RefusedError(f"HTTP {response.status_code}")
 
     if response.status_code != httpx.codes.OK:
         raise _UnusableAnswerError(f"HTTP {response.status_code}")

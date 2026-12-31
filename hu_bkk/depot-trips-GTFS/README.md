@@ -125,6 +125,7 @@ uv run depot-trips-gtfs BKV review-paths --gtfs budapest_gtfs.zip --sheet sheets
 uv run depot-trips-gtfs BKV verify-paths --gtfs budapest_gtfs.zip --sheet sheet.xlsx \
   --observed-gtfs gtfs_valid_while_recording.zip --snapshots snapshots/ --out observed-report.json
 uv run depot-trips-gtfs BKV foi --dry-run  # the request that is due, printed; with POSTGRES_HOST, from the real state
+uv run depot-trips-gtfs BKV use-overpass-key  # one small request with .env's FAIRWAYMAPPER_API_KEY, to keep it active
 uv run ruff format && uv run ruff check && uv run ty check && uv run pytest
 ```
 
@@ -293,7 +294,9 @@ Follow these steps in order, running the commands from this folder. Whenever a s
       that server. On [FairwayMapper](https://www.fairwaymapper.com), open *API → Keys & usage*, sign in with
       OpenStreetMap, enter a label and press *Generate key*. Copy the key right away: it is shown only once. Community
       keys are free for active OSM mappers. A key expires when it isn't used for a while, and the build only asks this
-      server when the others fail, so check now and then that it is still active on the same page.
+      server when the others fail, so the `depot-trips-gtfs-use-overpass-key` CronJob sends it one small request on the
+      1st, 11th and 21st of each month. If the server refuses the key, that is mailed as an error: create a new one, and
+      deploy again (step 18).
 15. **Database → `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`**: values you choose once, e.g. `depot_trips`,
     the output of `openssl rand -hex 24`, and `depot_trips`. The cluster creates the database with them (step 18). For
     local runs against it, also set `POSTGRES_HOST` to `TF_VAR_hostname`'s value (`POSTGRES_PORT` stays `5432`), and

@@ -38,6 +38,11 @@ def main() -> None:
         "prune-passed-stops", help="delete the realtime feed's passed stops of the days it no longer uses"
     )
 
+    bkv_commands.add_parser(
+        "use-overpass-key",
+        help="send one small request with FAIRWAYMAPPER_API_KEY, which expires when it isn't used for a while",
+    )
+
     review = bkv_commands.add_parser("review-paths", help="list the runs whose path needs a decision in paths.yaml")
     review.add_argument("--gtfs", type=Path, required=True, help="BKK's GTFS Schedule zip")
     review.add_argument(
@@ -109,6 +114,11 @@ def _run(arguments: argparse.Namespace) -> None:
         from depot_trips_gtfs.bkv.realtime import prune_passed_stops
 
         prune_passed_stops()
+
+    elif arguments.command == "use-overpass-key":
+        from depot_trips_gtfs.overpass import use_key
+
+        use_key()
 
     elif arguments.command == "review-paths":
         from depot_trips_gtfs.bkv.review import review_paths

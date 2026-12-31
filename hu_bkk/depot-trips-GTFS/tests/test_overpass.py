@@ -22,6 +22,7 @@ def _answer(elements: list[dict] | None = None, data_from: str = "2026-12-31T00:
 
 UNUSABLE = {
     "refused": httpx.Response(504),
+    "key refused": httpx.Response(401, json={"error": "invalid_key"}),
     "too many requests": httpx.Response(429),
     "too slow": httpx.ReadTimeout("no answer"),
     "out of reach": httpx.ConnectError("no such host"),
@@ -153,6 +154,55 @@ def test_a_server_needing_the_key_is_left_out_without_one(servers: Servers, monk
         overpass.ask("node(1);out;", AS_OF)
 
     assert servers.asked == HOSTS[:2] * 3
+
+
+def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+def test_the_key_is_used_with_one_request_to_its_server_only(
+    servers: Servers, caplog: pytest.LogCaptureFixture
+) -> None:
+    servers.answers = {"keyed.example": _answer([{"type": "relation", "id": 37244}])}
+
+    overpass.use_key()
+
+    assert servers.asked == ["keyed.example"]
+    assert _errors(caplog) == []
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_key_is_an_error_at_once_and_isnt_named(
+    servers: Servers, caplog: pytest.LogCaptureFixture, status: int
+) -> None:
+    servers.answers = {"keyed.example": httpx.Response(status, json={"error": "invalid_key"})}
+
+    overpass.use_key()
+
+    assert servers.asked == ["keyed.example"]
+    [error] = _errors(caplog)
+    assert "keyed.example" in error and f"HTTP {status}" in error
+    assert KEY not in caplog.text and urllib.parse.quote(KEY, safe="") not in caplog.text
+
+
+def test_a_keyed_server_that_is_down_is_tried_again_and_is_no_error(
+    servers: Servers, caplog: pytest.LogCaptureFixture
+) -> None:
+    servers.answers = {"keyed.example": UNUSABLE["refused"]}
+
+    overpass.use_key()
+
+    assert servers.asked == ["keyed.example"] * 3
+    assert servers.waits == [30, 120]
+    assert _errors(caplog) == []
+
+
+def test_without_a_key_there_is_nothing_to_use(servers: Servers, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAIRWAYMAPPER_API_KEY", "")
+
+    overpass.use_key()
+
+    assert servers.asked == []
 
 
 def test_the_example_settings_name_the_servers_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
