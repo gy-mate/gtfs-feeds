@@ -341,6 +341,31 @@
     - "F01531" # Balkán utca
     - "F01491" # Ecseri út M
 
+# Your pick (page B04; Útv. vez. T027: 8,290 m): Széll Kálmán tér M → Hungária kocsiszín, with line 4/6 to Blaha Lujza
+# tér, back over the switch there into Népszínház utca, then along line 37 (8,236 m with the track inside the depot).
+- from: "003029"
+  to: "003114"
+  length: 8290
+  stops:
+    - "F02477" # Széll Kálmán tér M
+    - "F00308" # Széna tér
+    - "F00199" # Mechwart liget
+    - "F00189" # Margit híd, budai hídfő H
+    - "F00142" # Margitsziget / Margit híd
+    - "F00926" # Jászai Mari tér
+    - "F00935" # Nyugati pályaudvar M
+    - "F01081" # Oktogon M
+    - "F01037" # Király utca / Erzsébet körút
+    - "F01112" # Wesselényi utca / Erzsébet körút
+    - "F01169" # Blaha Lujza tér M
+    - "F01298" # Blaha Lujza tér M (Népszínház utca)
+    - "F01300" # II. János Pál pápa tér M
+    - "F01330" # Teleki László tér
+    - "F01213" # Magdolna utca
+    - "F01281" # Salgótarjáni utca, temető
+    - "F01279" # Asztalos Sándor út
+    - "009644" # Hungária kocsiszín (kapu)
+
 # Száva kocsiszín's pull-outs to lines 3, 37, 62 and 69: from Mészáros Lőrinc utca round the curve to 008377, where
 # line 3's own trips start, without F01452 on the straight track: 38 of the 39 trams recorded there early on 11–15
 # December never came near it (page B03).
