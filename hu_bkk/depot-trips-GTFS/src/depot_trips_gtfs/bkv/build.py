@@ -5,7 +5,8 @@ Every run:
 2. processes it with the sheets of the days not built yet, or built from another sheet or BKK feed: days already
    past are never built again, so they stay after BKK's feed drops them. Their shapes follow OSM's tram tracks as they
    were when the feed's first trip starts, and nothing is stored while no Overpass server can be read;
-3. loads those days into the database, and drops the days before the rolling window;
+3. loads those days into the database, drops the days before the rolling window, and reports the paths of the coming
+   runs that need a decision (open_paths.py);
 4. writes the zip from the database's views, and uploads it when it changed and gtfsclean and MobilityData's GTFS
    validator find no error in it (feed_checks.py).
 The realtime server reads the same database.
@@ -19,7 +20,7 @@ import re
 import tempfile
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -27,6 +28,7 @@ import httpx
 
 from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows, tram_network
 from depot_trips_gtfs.bkv.feed_store import BkkRows, FeedStore, ProcessedDay, SheetSource, content_sha256
+from depot_trips_gtfs.bkv.open_paths import open_paths, report_open_paths
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE, load_shape_hops
 from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, run_ends
 from depot_trips_gtfs.bkv.sheet import read_sheet
@@ -131,6 +133,8 @@ def build_and_upload(gtfs: str | None, sheets: str | None, out_dir: Path | None,
         window = store.window()
         if window is None:
             raise RuntimeError(f"No sheet for any day from {window_start} to the end of BKK's feed")
+
+        report_open_paths(store.open_paths(today), now)
 
         # 4. Export.
         files = store.files(FEED_INFO)
@@ -280,6 +284,7 @@ def process(
     )
     builder = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION, load_shape_hops(), tracks_as_of)
     shapes = builder.build(sequences, SHAPE_ID_PREFIX)
+    days = [replace(day, open_paths=open_paths(day.chains, builder.straight_hops, finder, feed.routes)) for day in days]
 
     return Processed(days, feed, network.stops, shapes, _bkk_rows(archive, days, stop_rows(depot_stops)))
 

@@ -2,8 +2,9 @@
 
 An error's kind is the command, the logger and the unformatted message (plus the exception's class), unless the
 record names its own with `extra={"error_kind": ...}`. The mail's subject is the record's `mail_subject`, given the
-same way, or else its message, cut. While a kind's episode is open, repeats only count. A job's episode is resolved by
-its next successful run that doesn't log it again; the realtime server's after an hour without it.
+same way, or else its message, cut. The mail ends with the record's `mail_details`, or else its
+traceback. While a kind's episode is open, repeats only count. A job's episode is resolved by its next successful run
+that doesn't log it again; the realtime server's after an hour without it.
 """
 
 import contextlib
@@ -87,6 +88,7 @@ class ErrorEvent:
     kind: str
     subject: str
     message: str
+    # What goes at the end of the mail: the traceback, or the record's own `mail_details`.
     traceback: str
 
 
@@ -224,8 +226,9 @@ class _ErrorQueueHandler(QueueHandler):
         message = record.getMessage()
         subject = getattr(record, "mail_subject", None) or _subject_from(message)
         trace = "".join(traceback.format_exception(*record.exc_info)) if record.exc_info else ""
+        details = getattr(record, "mail_details", None) or trace
 
-        return ErrorEvent(kind=kind, subject=subject, message=message, traceback=trace)
+        return ErrorEvent(kind=kind, subject=subject, message=message, traceback=details)
 
 
 class _ReporterHandler(logging.Handler):

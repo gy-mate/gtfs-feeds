@@ -7,11 +7,12 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import Engine, and_, delete, func, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as upsert
 
+from depot_trips_gtfs.bkv.open_paths import OpenPath
 from depot_trips_gtfs.bkv.schedule import ChainOnService, RunTrip, clock_digits, trip_suffix
 from depot_trips_gtfs.database import (
     GTFS_SCHEMA,
@@ -63,6 +64,8 @@ class SheetSource:
 class ProcessedDay:
     sheet: SheetSource
     chains: list[ChainOnService]
+    # What isn't settled about its passenger runs' paths.
+    open_paths: list[OpenPath] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,20 @@ class FeedStore:
     def built_days(self) -> dict[datetime.date, BuiltDay]:
         with session_factory(self.engine)() as session:
             return {day.service_date: day for day in session.scalars(select(BuiltDay))}
+
+    def open_paths(self, first: datetime.date) -> list[tuple[datetime.date, OpenPath]]:
+        """What isn't settled about the runs' paths from a day on, each with its service day."""
+        query = (
+            select(BuiltDay.service_date, BuiltDay.open_paths)
+            .where(BuiltDay.service_date >= first)
+            .order_by(BuiltDay.service_date)
+        )
+        with self.engine.connect() as connection:
+            return [
+                (row.service_date, OpenPath.from_json(stored))
+                for row in connection.execute(query)
+                for stored in row.open_paths
+            ]
 
     def first_departures(self, window_start: datetime.date) -> dict[datetime.date, int]:
         """When each stored day's first published trip starts, from `window_start` on, in seconds past midnight."""
@@ -370,6 +387,7 @@ def _insert_day(
             bkk_feed_version=bkk_feed_version,
             built_at=now,
             build_version=build_version,
+            open_paths=[path.to_json() for path in day.open_paths],
         )
     )
 

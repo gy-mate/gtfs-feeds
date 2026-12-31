@@ -101,6 +101,8 @@ class ShapeBuilder:
         self.osm_area_relation = osm_area_relation
         self.hints = hints or {}
         self.tracks_as_of = tracks_as_of
+        # The hops of the shapes built that got a straight line, as OSM's tracks don't connect their stops.
+        self.straight_hops: set[tuple[str, str]] = set()
         self._osm_tracks: networkx.Graph | None = None
         self._osm_turns: networkx.DiGraph | None = None
         self._osm_stretches = _StretchIndex(())
@@ -129,6 +131,8 @@ class ShapeBuilder:
                 route = self._track_route(start, end)
                 pieces[hop] = _through(start, route, end)
                 sources["OSM" if route else "straight line"] += 1
+                if not route:
+                    self.straight_hops.add(hop)
 
         logger.info("Shape hops: %s", ", ".join(f"{count} from {source}" for source, count in sources.items()))
 

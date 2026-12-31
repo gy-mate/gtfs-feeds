@@ -22,7 +22,7 @@ from sqlalchemy import (
     create_engine,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
@@ -124,6 +124,9 @@ class BuiltDay(Base):
     built_at: Mapped[datetime.datetime]
     # The build logic's version (bkv.build.BUILD_VERSION): a day built with another is built again while it can be.
     build_version: Mapped[int] = mapped_column(default=1)
+    # What isn't settled about its passenger runs' paths (bkv.open_paths.OpenPath), kept as later builds, which don't
+    # build the day again, still report it.
+    open_paths: Mapped[list[dict]] = mapped_column(JSONB, default=list)
 
 
 class FeedAgency(Base):

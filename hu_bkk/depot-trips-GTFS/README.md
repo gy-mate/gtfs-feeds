@@ -119,6 +119,12 @@ feeds are mailed once they have kept TripUpdates from being made for a minute, w
 offline: BKK's TripUpdates, or both VehiclePositions and Futár. Shorter outages are only logged. BKK's Schedule feed and
 the Overpass servers are mailed when they stop a build or a FOI run.
 
+A build also mails the coming passenger runs whose path needs a decision: those it couldn't settle (several routes fit
+or none, or an end is unknown), which mostly aren't published, and those whose shape has a straight line where OSM's
+tracks don't connect two stops. All of them go in one mail, with a text to paste to Claude Code that lists the runs, the
+routes to choose from, and when to capture realtime data as proof. It stays open over the following builds until the
+paths are decided or their runs are over. When the list changes, a new mail has the whole new list.
+
 ## Development
 
 [uv](https://docs.astral.sh/uv/), Python 3.15.

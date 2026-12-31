@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from depot_trips_gtfs.bkv.depots import PublishingRules
 from depot_trips_gtfs.bkv.sheet import Activity, Chain, DepotSheet, SheetRow
 from depot_trips_gtfs.gtfs import TramFeed, Trip
-from depot_trips_gtfs.paths import PathFinder, RunEnds, TramNetwork, UnknownStopError
+from depot_trips_gtfs.paths import PathFinder, Resolution, RunEnds, TramNetwork, UnknownStopError
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +64,8 @@ class ChainOnService:
     chain: Chain
     link: RegularTripLink | None
     trips: list[RunTrip] = field(default_factory=list)
+    # The passenger runs whose path isn't settled; without a resolution where an end is no stop the feed has.
+    unsettled: list[tuple[SheetRow, Resolution | None]] = field(default_factory=list)
 
 
 def chains_on_services(
@@ -102,6 +104,7 @@ def chains_on_services(
 
         rows = chain.rows_for_predictions
         resolved = []
+        unsettled: list[tuple[SheetRow, Resolution | None]] = []
         for row in rows:
             try:
                 resolution = finder.resolve(
@@ -115,9 +118,13 @@ def chains_on_services(
             except UnknownStopError as error:
                 logger.warning("Leaving out %s %s → %s: %s", row.route_id, row.from_name, row.to_name, error)
                 resolved.append(None)
+                if row.carries_passengers:
+                    unsettled.append((row, None))
                 continue
 
             resolved.append(resolution.stop_ids)
+            if row.carries_passengers and resolution.status in ("ambiguous", "no_path"):
+                unsettled.append((row, resolution))
 
         links = {
             service_id: _link(chain, trips_by_line.get((service_id, chain.route_id), []), feed, network)
@@ -129,7 +136,7 @@ def chains_on_services(
 
         for service_id in services:
             link = links[service_id]
-            instance = ChainOnService(service_id, chain, link)
+            instance = ChainOnService(service_id, chain, link, unsettled=unsettled)
             for row, stop_ids in zip(rows, resolved, strict=True):
                 if stop_ids is None:
                     continue
