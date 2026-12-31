@@ -111,7 +111,8 @@ The settings named here in capitals are in `.env` (see [`.env.example`](.env.exa
 Wherever `NOTIFY_TO` is set (`$MAIL_OWNER` on the cluster), every command mails its errors: one mail when an error
 starts, nothing while it lasts, and a reply to that mail when it is resolved. A job's error is resolved by its next
 successful run that doesn't log it again; the realtime server's by an hour without it. An error that comes back after
-that is mailed again. The episodes are kept in the app's PostgreSQL, or in memory where it can't be reached.
+that is mailed again. Subjects say what is wrong in at most 40 characters. The episodes are kept
+in the app's PostgreSQL, or in memory where it can't be reached.
 
 ## Development
 

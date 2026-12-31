@@ -85,7 +85,12 @@ def _use_key_at(host: str, url: str) -> None:
         try:
             _ask_server(url, f"[out:json][timeout:{SERVER_SECONDS}];{SMALL_QUERY}", None)
         except _RefusedError as error:
-            logger.error("Overpass at %s refuses the API key (%s): create a new one, see the README", host, error)
+            logger.error(
+                "Overpass at %s refuses the API key (%s): create a new one, see the README",
+                host,
+                error,
+                extra={"mail_subject": "Overpass key refused, renew it"},
+            )
 
             return
         except _UnusableAnswerError as error:

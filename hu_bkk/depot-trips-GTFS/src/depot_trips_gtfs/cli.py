@@ -77,7 +77,7 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("alembic.runtime.plugins").setLevel(logging.WARNING)
 
-    from depot_trips_gtfs.notify import install_error_mail
+    from depot_trips_gtfs.notify import failure_subject, install_error_mail
 
     error_mail = install_error_mail(arguments.command)
     try:
@@ -85,7 +85,8 @@ def main() -> None:
     except BaseException as error:
         exited_cleanly = isinstance(error, SystemExit) and not error.code
         if not exited_cleanly and not isinstance(error, KeyboardInterrupt):
-            logger.exception("%s failed", arguments.command)
+            subject = failure_subject(arguments.command, error)
+            logger.exception("%s failed", arguments.command, extra={"mail_subject": subject})
         if error_mail is not None:
             error_mail.finish(succeeded=exited_cleanly)
         raise

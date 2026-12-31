@@ -1,9 +1,9 @@
 """Error mail: one mail when an error starts, and one reply to it when the error is resolved.
 
 An error's kind is the command, the logger and the unformatted message (plus the exception's class), unless the
-record names its own with `extra={"error_kind": ...}`. While a kind's episode is open, repeats only count. A job's
-episode is resolved by its next successful run that doesn't log it again; the realtime server's after an hour without
-it.
+record names its own with `extra={"error_kind": ...}`. The mail's subject is the record's `mail_subject`, given the
+same way, or else its message, cut. While a kind's episode is open, repeats only count. A job's episode is resolved by
+its next successful run that doesn't log it again; the realtime server's after an hour without it.
 """
 
 import contextlib
@@ -31,7 +31,9 @@ logger = logging.getLogger(__name__)
 REPORTER_LOCAL_PART = "depot-trips-gtfs"
 QUIET_BEFORE_RESOLVED = {"realtime": datetime.timedelta(hours=1)}
 QUIET_CHECK_SECONDS = 60
-SUBJECT_MESSAGE_LENGTH = 120
+REPLY_PREFIX = "Re: "
+# The longest subject. One made from a message is cut short enough for its reply to fit too.
+SUBJECT_LENGTH = 40
 LOCAL_TIMEZONE = ZoneInfo("Europe/Budapest")
 
 
@@ -83,6 +85,7 @@ class DatabaseEpisodeStore:
 @dataclass(frozen=True)
 class ErrorEvent:
     kind: str
+    subject: str
     message: str
     traceback: str
 
@@ -117,6 +120,7 @@ class ErrorReporter:
             episode = ErrorEpisode(
                 command=self.command,
                 kind=event.kind,
+                subject=event.subject,
                 message=event.message,
                 traceback=event.traceback,
                 first_seen=now,
@@ -175,7 +179,7 @@ class ErrorReporter:
             f"Occurrences: {episode.occurrences}",
         ]
         message = mail.new_message(
-            mail.app_address(REPORTER_LOCAL_PART), self.recipient, f"Re: {_subject(episode)}", "\n".join(lines)
+            mail.app_address(REPORTER_LOCAL_PART), self.recipient, REPLY_PREFIX + _subject(episode), "\n".join(lines)
         )
         message["In-Reply-To"] = mail.message_id_header(episode.report_ses_message_id)
         message["References"] = mail.message_id_header(episode.report_ses_message_id)
@@ -217,9 +221,11 @@ class _ErrorQueueHandler(QueueHandler):
         kind = getattr(record, "error_kind", None) or " | ".join(
             part for part in (self.command, record.name, str(record.msg), exception_name) if part
         )
+        message = record.getMessage()
+        subject = getattr(record, "mail_subject", None) or _subject_from(message)
         trace = "".join(traceback.format_exception(*record.exc_info)) if record.exc_info else ""
 
-        return ErrorEvent(kind=kind, message=record.getMessage(), traceback=trace)
+        return ErrorEvent(kind=kind, subject=subject, message=message, traceback=trace)
 
 
 class _ReporterHandler(logging.Handler):
@@ -294,11 +300,21 @@ def install_error_mail(command: str) -> ErrorMail | None:
 
 
 def _subject(episode: ErrorEpisode) -> str:
-    first_line = episode.message.splitlines()[0] if episode.message else episode.kind
-    if len(first_line) > SUBJECT_MESSAGE_LENGTH:
-        first_line = first_line[: SUBJECT_MESSAGE_LENGTH - 1] + "…"
+    # Episodes from before subjects were kept have none.
+    return episode.subject or _subject_from(episode.message or episode.kind)
 
-    return f"[{mail.APP_NAME}] {episode.command}: {first_line}"
+
+def _subject_from(message: str) -> str:
+    """A message's first line, cut so that a reply to it still fits."""
+    first_line = message.partition("\n")[0].strip()
+    longest = SUBJECT_LENGTH - len(REPLY_PREFIX)
+
+    return first_line if len(first_line) <= longest else first_line[: longest - 1].rstrip() + "…"
+
+
+def failure_subject(command: str, error: BaseException) -> str:
+    """The subject for an error no one foresaw, e.g. "build failed: ClientError"."""
+    return _subject_from(f"{command} failed: {type(error).__name__}")
 
 
 def _local_time(moment: datetime.datetime) -> str:

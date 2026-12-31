@@ -4,6 +4,7 @@ from alembic import command
 from sqlalchemy import Engine, select, text
 
 from depot_trips_gtfs.database import FoiRequest, ReceivedMail, alembic_config, session_factory, upgrade
+from depot_trips_gtfs.notify import DatabaseEpisodeStore
 
 SENT = datetime.datetime(2026, 12, 2, 22, 57, tzinfo=datetime.UTC)
 
@@ -13,6 +14,31 @@ def migrate_to(engine: Engine, revision: str) -> None:
         config = alembic_config()
         config.attributes["connection"] = connection
         command.upgrade(config, revision)
+
+
+def test_errors_from_before_subjects_were_kept_stay_open_without_one(postgres_engine: Engine) -> None:
+    migrate_to(postgres_engine, "0007")
+    with postgres_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO error_episodes (command, kind, message, traceback, first_seen, last_seen, occurrences) "
+                "VALUES ('build', 'build | failed', 'build failed', '', :seen, :seen, 1)"
+            ),
+            {"seen": SENT},
+        )
+
+    upgrade(postgres_engine)
+    episode = DatabaseEpisodeStore(postgres_engine).open_episode("build | failed")
+
+    assert episode is not None and episode.subject is None and episode.message == "build failed"
+
+    with postgres_engine.begin() as connection:
+        config = alembic_config()
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0007")
+
+    with postgres_engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM error_episodes")) == 1
 
 
 def test_the_mail_tables_move_into_their_schema_with_their_rows(postgres_engine: Engine) -> None:

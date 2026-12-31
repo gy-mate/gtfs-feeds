@@ -90,7 +90,10 @@ class FeedState:
                 try:
                     await self.refresh(client)
                 except Exception:
-                    logger.exception("Refreshing the TripUpdates failed; serving the previous ones")
+                    logger.exception(
+                        "Refreshing the TripUpdates failed; serving the previous ones",
+                        extra={"mail_subject": "Refreshing TripUpdates failed"},
+                    )
                 await asyncio.sleep(max(0.0, self.config.refresh_seconds - (time.monotonic() - started)))
 
     async def refresh(self, client: httpx.AsyncClient) -> None:
@@ -164,7 +167,10 @@ class FeedState:
         try:
             store.record(newly_passed)
         except Exception:
-            logger.exception("Keeping the passed stops in the database failed; they stay in memory")
+            logger.exception(
+                "Keeping the passed stops in the database failed; they stay in memory",
+                extra={"mail_subject": "Passed stops can't be saved"},
+            )
 
     def _reload_index_if_changed(self) -> None:
         """Load yesterday's to tomorrow's chains when they changed or the day did; while the source can't be read,
@@ -184,7 +190,10 @@ class FeedState:
             if self.predictor is None:
                 raise
 
-            logger.exception("Reading the depot trips' chains failed; predicting with the ones loaded before")
+            logger.exception(
+                "Reading the depot trips' chains failed; predicting with the ones loaded before",
+                extra={"mail_subject": "Depot trips can't be read"},
+            )
 
             return
 

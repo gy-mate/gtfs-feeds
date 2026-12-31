@@ -358,7 +358,11 @@ class FoiRequests:
                 raw = self.services.read(received.s3_uri)
                 self.services.send(mail.forwarded(raw, received.recipient, _forwarding_note(received, request)))
             except Exception:
-                logger.exception("Forwarding %s failed; trying again next run", received.s3_uri)
+                logger.exception(
+                    "Forwarding %s failed; trying again next run",
+                    received.s3_uri,
+                    extra={"mail_subject": "Forwarding BKV's reply failed"},
+                )
                 continue
 
             received.forwarded_at = self.clock()
@@ -385,7 +389,10 @@ class FoiRequests:
                     request.first_day,
                     request.last_day,
                     names,
-                    extra={"error_kind": f"foi: invalid export for {request.token}"},
+                    extra={
+                        "error_kind": f"foi: invalid export for {request.token}",
+                        "mail_subject": "BKV's reply has no valid sheets",
+                    },
                 )
 
             if now - request.sent_at >= datetime.timedelta(days=NO_REPLY_DAYS):
@@ -395,7 +402,10 @@ class FoiRequests:
                     request.sent_at.astimezone(LOCAL_TIMEZONE).date(),
                     request.first_day,
                     request.last_day,
-                    extra={"error_kind": f"foi: no reply to {request.token}"},
+                    extra={
+                        "error_kind": f"foi: no reply to {request.token}",
+                        "mail_subject": f"No valid reply from BKV in {NO_REPLY_DAYS} days",
+                    },
                 )
 
     def is_request_due(self) -> bool:
@@ -469,7 +479,9 @@ class FoiRequests:
         try:
             self.services.save_sent(message_bytes, uri)
         except Exception:
-            logger.exception("Saving the sent request to %s failed", uri)
+            logger.exception(
+                "Saving the sent request to %s failed", uri, extra={"mail_subject": "Sent FOI request wasn't saved"}
+            )
 
             return
 

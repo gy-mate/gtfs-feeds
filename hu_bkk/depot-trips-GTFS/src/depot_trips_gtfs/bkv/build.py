@@ -344,7 +344,7 @@ def _upload_if_changed(store: FeedStore, files: dict, feed_path: Path, now: date
 
     errors = feed_errors(feed_path)
     for error in errors:
-        logger.error("Not uploading the feed: %s", error)
+        logger.error("Not uploading the feed: %s", error, extra={"mail_subject": "Feed not uploaded: check failed"})
     if errors:
         return False
 

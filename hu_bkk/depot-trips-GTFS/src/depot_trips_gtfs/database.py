@@ -97,6 +97,8 @@ class ErrorEpisode(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     command: Mapped[str]
     kind: Mapped[str] = mapped_column(Text)
+    # The report's subject, which its reply repeats; None for episodes from before it was kept.
+    subject: Mapped[str | None]
     message: Mapped[str] = mapped_column(Text)
     traceback: Mapped[str] = mapped_column(Text)
     first_seen: Mapped[datetime.datetime]
