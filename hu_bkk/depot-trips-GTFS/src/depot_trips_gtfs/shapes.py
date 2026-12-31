@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 
 QLEVER_OSM_URL = "https://qlever.dev/api/osm-planet"
 # The tram tracks within the area, joined at query time: QLever's OSM build no longer keeps which elements an area
-# contains (ogc:sfContains). Each way comes with its nodes' IDs as "<position>:<node ID>", one per point of its WKT.
+# contains (ogc:sfContains). Each way comes with its nodes' IDs as "<position>:<node ID>", one per point of its WKT, with
+# an x after those where two tracks cross without a switch.
 TRAM_TRACKS_QUERY = """
 PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX osmrel: <https://www.openstreetmap.org/relation/>
@@ -33,7 +34,11 @@ SELECT ?way ?wkt (GROUP_CONCAT(?member; separator=" ") AS ?nodes) WHERE {
        osmway:member ?entry .
   ?entry osmway:member_id ?node ;
          osmway:member_pos ?position .
-  BIND(CONCAT(STR(?position), ":", REPLACE(STR(?node), "^.*/", "")) AS ?member)
+  OPTIONAL {
+    ?node osmkey:railway "railway_crossing" .
+    BIND("x" AS ?crossing)
+  }
+  BIND(CONCAT(STR(?position), ":", REPLACE(STR(?node), "^.*/", ""), COALESCE(?crossing, "")) AS ?member)
   SERVICE spatialSearch: {
     _:config spatialSearch:algorithm spatialSearch:libspatialjoin ;
              spatialSearch:left ?wkt ;
@@ -43,14 +48,6 @@ SELECT ?way ?wkt (GROUP_CONCAT(?member; separator=" ") AS ?nodes) WHERE {
   }
 }
 GROUP BY ?way ?wkt
-"""
-CROSSINGS_QUERY = """
-PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX osmnode: <https://www.openstreetmap.org/node/>
-SELECT ?node WHERE {
-  VALUES ?node { %(nodes)s }
-  ?node osmkey:railway "railway_crossing" .
-}
 """
 USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
 
@@ -328,87 +325,62 @@ class ShapeBuilder:
             return self._osm_tracks
 
         try:
-            ways = _qlever(TRAM_TRACKS_QUERY % {"area_relation": self.osm_area_relation})
+            response = httpx.post(
+                QLEVER_OSM_URL,
+                data={"query": TRAM_TRACKS_QUERY % {"area_relation": self.osm_area_relation}},
+                headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
+                timeout=120,
+            )
+            response.raise_for_status()
         except httpx.HTTPError as error:
             logger.warning("No OSM tram tracks from QLever (%s); hops no regular trip runs get straight lines", error)
             self._osm_tracks = networkx.Graph()
             return self._osm_tracks
 
-        graph = track_graph((_osm_id(way["way"]), way["wkt"], way["nodes"]) for way in ways)
+        graph = track_graph(
+            (binding["way"]["value"], binding["wkt"]["value"], binding["nodes"]["value"])
+            for binding in response.json()["results"]["bindings"]
+        )
         if graph.number_of_nodes() == 0:
             logger.warning(
                 "QLever found no OSM tram tracks in relation %d; hops no regular trip runs get straight lines",
                 self.osm_area_relation,
             )
 
-        _mark_crossings(graph)
         self._osm_tracks = graph
 
         return graph
 
 
-def _qlever(query: str) -> list[dict[str, str]]:
-    """The rows of a query over QLever's OSM data: the value of each variable."""
-    response = httpx.post(
-        QLEVER_OSM_URL,
-        data={"query": query},
-        headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
-        timeout=120,
-    )
-    response.raise_for_status()
-
-    return [
-        {variable: value["value"] for variable, value in binding.items()}
-        for binding in response.json()["results"]["bindings"]
-    ]
-
-
-def _mark_crossings(tracks: networkx.Graph) -> None:
-    """Mark the points where OSM says two tracks cross without a switch, asking only about those four tracks meet at."""
-    points = {node_id: point for point, node_id in tracks.nodes(data="node_id") if tracks.degree(point) == 4}
-    if not points:
-        return
-
-    try:
-        crossings = _qlever(CROSSINGS_QUERY % {"nodes": " ".join(f"osmnode:{node_id}" for node_id in points)})
-    except httpx.HTTPError as error:
-        logger.warning("No OSM track crossings from QLever (%s); shapes may turn where tracks cross flatly", error)
-        return
-
-    for crossing in crossings:
-        tracks.nodes[points[_osm_id(crossing["node"])]]["crossing"] = True
-
-
-def _osm_id(uri: str) -> int:
-    """The ID at the end of an OSM element's URI."""
-    return int(uri.rsplit("/", 1)[1])
-
-
-def track_graph(ways: Iterable[tuple[int, str, str]]) -> networkx.Graph:
-    """The tracks as a graph of points, from each way's ID, its WKT and its nodes ("<position>:<node ID>", one per
-    point). Ways meet where they share an OSM node: QLever may write one node's coordinates a 7th decimal apart in two
-    ways, so each node keeps the coordinates of the first way it appears in. Each point carries its node_id, and the
-    graph the points of each OSM element ("node/<id>", "way/<id>")."""
+def track_graph(ways: Iterable[tuple[str, str, str]]) -> networkx.Graph:
+    """The tracks as a graph of points, from each way's URI, its WKT and its nodes ("<position>:<node ID>", one per
+    point, with an x after a crossing's). Ways meet where they share an OSM node: QLever may write one node's
+    coordinates a 7th decimal apart in two ways, so each node keeps the coordinates of the first way it appears in.
+    The points of crossings are marked as such, and the graph knows the points of each OSM element ("node/<id>",
+    "way/<id>")."""
     graph = networkx.Graph()
     elements: dict[str, tuple[tuple[float, float], ...]] = {}
     graph.graph["elements"] = elements
     located: dict[int, tuple[float, float]] = {}
-    for way_id, wkt, members in ways:
+    for way_uri, wkt, members in ways:
+        way = f"way/{way_uri.rsplit('/', 1)[-1]}"
         coordinates = [
             (round(float(lat), 7), round(float(lon), 7)) for lon, lat in re.findall(r"(-?[\d.]+) (-?[\d.]+)", wkt)
         ]
-        node_ids = [
-            int(node_id) for _, node_id in sorted(tuple(map(int, member.split(":"))) for member in members.split())
-        ]
+        nodes = sorted(
+            (int(position), int(node_id), crossing == "x")
+            for position, node_id, crossing in re.findall(r"(\d+):(\d+)(x?)", members)
+        )
+        node_ids = [node_id for _, node_id, _ in nodes]
         if len(node_ids) != len(coordinates):
-            logger.warning(
-                "OSM way %d has %d points but %d nodes; leaving it out", way_id, len(coordinates), len(node_ids)
-            )
+            logger.warning("OSM %s has %d points but %d nodes; leaving it out", way, len(coordinates), len(node_ids))
             continue
 
         points = [located.setdefault(node_id, point) for node_id, point in zip(node_ids, coordinates, strict=True)]
-        graph.add_nodes_from((point, {"node_id": node_id}) for point, node_id in zip(points, node_ids, strict=True))
-        elements[f"way/{way_id}"] = tuple(points)
+        graph.add_nodes_from(
+            (point, {"crossing": crossing}) for point, (_, _, crossing) in zip(points, nodes, strict=True)
+        )
+        elements[way] = tuple(points)
         elements.update((f"node/{node_id}", (point,)) for point, node_id in zip(points, node_ids, strict=True))
         for a, b in zip(points, points[1:], strict=False):
             if a != b:
