@@ -2,12 +2,12 @@
 # the tram tracks runs where the trams do. Each lists, in the direction of travel, the OSM nodes and ways the hop's
 # shape passes; the tracks between them are filled in over OSM's tram tracks.
 #
-# OSM's elements change, so they are read from one fixed extract:
+# The build looks each element up by its ID in OSM's current tram tracks. For one OSM no longer has, it takes the points
+# kept here, with a warning. They come from one fixed extract:
 #   https://download.geofabrik.de/europe/hungary/hungary-260101.osm.pbf
 # After adding or changing an element, download it once and run
 #   depot-trips-gtfs BKV resolve-shape-hops --pbf hungary-260101.osm.pbf
-# It writes each element's points here (a way's in its own order; the build runs it either way). The build reads only
-# these points.
+# It writes each element's points here (a way's in its own order; the build runs it either way).
 - note: 'December audit S1 (L20): Savoya Park → Budafok kocsiszín, from the departure platform west past the arrival platform
     (008864), then curving north into the depot.'
   from: "008802"

@@ -15,8 +15,7 @@ class UnresolvedShapeHopError(ValueError):
 
 
 def load_shape_hops(path: Path = SHAPE_HOPS_FILE) -> dict[tuple[str, str], tuple[Anchor, ...]]:
-    """The OSM tracks chosen for hops: (from stop ID, to stop ID) → the points of each node and way passed, in
-    order."""
+    """The OSM tracks chosen for hops: (from stop ID, to stop ID) → each node and way passed, in order."""
     if not path.exists():
         return {}
 
@@ -31,7 +30,7 @@ def load_shape_hops(path: Path = SHAPE_HOPS_FILE) -> dict[tuple[str, str], tuple
                     "run `depot-trips-gtfs BKV resolve-shape-hops`"
                 )
 
-            anchors.append(tuple((float(lat), float(lon)) for lat, lon in points))
+            anchors.append(Anchor(element["element"], tuple((float(lat), float(lon)) for lat, lon in points)))
 
         hints[(str(entry["from"]), str(entry["to"]))] = tuple(anchors)
 

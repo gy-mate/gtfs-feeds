@@ -1,6 +1,6 @@
 """Fills in the points of shape_hops.yaml's OSM elements from one fixed OSM extract, the one the file's header names.
-OSM's elements change, so the build reads the points from the file, never from OSM. Run on a developer's computer
-only: osmium is a dev dependency."""
+The build looks the elements up in OSM's current tracks, and takes the points from the file for those OSM no longer has.
+Run on a developer's computer only: osmium is a dev dependency."""
 
 import logging
 import re

@@ -45,10 +45,11 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
   database, with the rest of each vehicle's runs, for the realtime feed.
 - **What else.** Agency, routes and stops are copied from BKK's feed, as far as the trips use them, so
   apps that load both feeds show the depot trips under the familiar lines. Shapes come from BKK's shapes, and from
-  OSM's tram tracks (via [QLever](https://qlever.dev)) where no regular trip runs a stretch. Where neither runs
-  where the trams do, [`shape_hops.yaml`](src/depot_trips_gtfs/bkv/shape_hops.yaml) names the OSM nodes and ways a
-  hop between two stops passes. Their points are read once from a fixed OSM extract, named in the file, by
-  `depot-trips-gtfs BKV resolve-shape-hops`, and kept in the file, so the build never looks them up.
+  OSM's tram tracks (via [QLever](https://qlever.dev)) where no regular trip runs a stretch: turning only on
+  switches, on the right-hand track of a pair, and joined to each stop at a right angle. Where neither runs where the
+  trams do, [`shape_hops.yaml`](src/depot_trips_gtfs/bkv/shape_hops.yaml) names the OSM nodes and ways a hop between
+  two stops passes. The build looks them up in OSM's current tracks. For those OSM no longer has, it takes the points
+  kept in the file, which `depot-trips-gtfs BKV resolve-shape-hops` reads from a fixed OSM extract, named there.
 
 ### How the realtime feed is made
 

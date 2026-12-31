@@ -10,7 +10,7 @@ import pytest
 from depot_trips_gtfs.bkv.path_overrides import UnresolvedShapeHopError, load_shape_hops
 from depot_trips_gtfs.bkv.resolve_shape_hops import MissingOsmElementError, resolve_shape_hops
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, Trip, TripStops
-from depot_trips_gtfs.shapes import ShapeBuilder, metres_between
+from depot_trips_gtfs.shapes import Anchor, ShapeBuilder, metres_between
 
 # Two stops on a straight track, with a loop north of it between 19.001 and 19.003; C stands just before B's end of
 # the track, and D on a siding that leaves the track at 19.003, back towards A.
@@ -75,19 +75,39 @@ def test_a_hop_without_a_hint_follows_the_regular_trips_shape(tmp_path: Path) ->
 
 
 def test_a_hinted_hop_runs_along_the_way_between_the_tracks_to_and_from_it(tmp_path: Path) -> None:
-    builder = _builder(tmp_path, {("A", "B"): (LOOP,)})
+    builder = _builder(tmp_path, {("A", "B"): (Anchor("way/1", LOOP),)})
 
     assert _points(builder) == [(47.0, 19.0), (47.0, 19.001), *LOOP, (47.0, 19.003), (47.0, 19.004)]
 
 
+def test_a_hinted_element_is_run_along_where_osm_has_it_now(tmp_path: Path) -> None:
+    before = tuple((lat - 0.00001, lon) for lat, lon in LOOP)
+    builder = _builder(tmp_path, {("A", "B"): (Anchor("way/1", before),)})
+    assert builder._osm_tracks is not None
+    builder._osm_tracks.graph["elements"] = {"way/1": LOOP}
+
+    assert _points(builder) == [(47.0, 19.0), (47.0, 19.001), *LOOP, (47.0, 19.003), (47.0, 19.004)]
+
+
+def test_a_hinted_element_osm_no_longer_has_keeps_its_stored_points(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    builder = _builder(tmp_path, {("A", "B"): (Anchor("way/1", LOOP),)})
+    assert builder._osm_tracks is not None
+    builder._osm_tracks.graph["elements"] = {"way/2": LOOP[:1]}
+
+    assert _points(builder) == [(47.0, 19.0), (47.0, 19.001), *LOOP, (47.0, 19.003), (47.0, 19.004)]
+    assert "way/1" in caplog.text
+
+
 def test_a_way_entered_from_its_far_end_is_run_backwards(tmp_path: Path) -> None:
-    builder = _builder(tmp_path, {("A", "B"): (tuple(reversed(LOOP)),)})
+    builder = _builder(tmp_path, {("A", "B"): (Anchor("way/1", tuple(reversed(LOOP))),)})
 
     assert _points(builder) == [(47.0, 19.0), (47.0, 19.001), *LOOP, (47.0, 19.003), (47.0, 19.004)]
 
 
 def test_a_hinted_node_is_passed(tmp_path: Path) -> None:
-    builder = _builder(tmp_path, {("A", "B"): ((LOOP[1],),)})
+    builder = _builder(tmp_path, {("A", "B"): (Anchor("node/1", LOOP[1:2]),)})
 
     assert _points(builder) == [(47.0, 19.0), (47.0, 19.001), *LOOP, (47.0, 19.003), (47.0, 19.004)]
 
@@ -150,7 +170,7 @@ def test_a_track_route_goes_the_longer_way_rather_than_turn_back(tmp_path: Path)
 
 
 def test_a_tram_turns_back_at_an_anchor(tmp_path: Path) -> None:
-    builder = _builder(tmp_path, {("A", "D"): ((SWITCH,),)})
+    builder = _builder(tmp_path, {("A", "D"): (Anchor("node/1", (SWITCH,)),)})
     builder._osm_tracks = _tracks([SWITCH, SIDING_END], [(47.0, 19.001), *CURVE, SIDING_END])
 
     assert _points(builder, ("A", "D")) == [(47.0, 19.0), (47.0, 19.001), (47.0, 19.002), SWITCH, SIDING_END]
@@ -203,7 +223,9 @@ def test_shape_hops_are_read_with_their_points(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert load_shape_hops(path) == {("008864", "F01905"): (((47.1, 19.1),), ((47.2, 19.2), (47.3, 19.3)))}
+    assert load_shape_hops(path) == {
+        ("008864", "F01905"): (Anchor("node/1", ((47.1, 19.1),)), Anchor("way/10", ((47.2, 19.2), (47.3, 19.3))))
+    }
 
 
 def test_an_element_without_points_fails_naming_it(tmp_path: Path) -> None:
@@ -234,7 +256,9 @@ def test_resolving_writes_the_points_of_nodes_and_ways_in_order_and_keeps_the_he
     resolve_shape_hops(_extract(tmp_path), path)
 
     assert path.read_text(encoding="utf-8").startswith(HEADER + '- note: Example\n  from: "008864"\n  to: B\n')
-    assert load_shape_hops(path) == {("008864", "B"): (((47.1, 19.1),), ((47.3, 19.3), (47.2, 19.2)))}
+    assert load_shape_hops(path) == {
+        ("008864", "B"): (Anchor("node/1", ((47.1, 19.1),)), Anchor("way/10", ((47.3, 19.3), (47.2, 19.2))))
+    }
 
 
 def test_every_committed_shape_hop_is_resolved() -> None:

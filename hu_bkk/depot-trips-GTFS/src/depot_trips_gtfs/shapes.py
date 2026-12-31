@@ -27,7 +27,7 @@ PREFIX osmrel: <https://www.openstreetmap.org/relation/>
 PREFIX osmway: <https://www.openstreetmap.org/way/>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX spatialSearch: <https://qlever.cs.uni-freiburg.de/spatialSearch/>
-SELECT ?wkt (GROUP_CONCAT(?member; separator=" ") AS ?nodes) WHERE {
+SELECT ?way ?wkt (GROUP_CONCAT(?member; separator=" ") AS ?nodes) WHERE {
   ?way osmkey:railway "tram" ;
        geo:hasGeometry/geo:asWKT ?wkt ;
        osmway:member ?entry .
@@ -87,14 +87,19 @@ START, END = "start", "end"
 # shape_dist_traveled is written to a tenth of a metre, so points closer than this at a joint would share a distance.
 JOINT_SPACING_METRES = 0.5
 
-# A point a hop's shape must pass (an OSM node), or a stretch of track it must run along (an OSM way's points, in
-# either direction), as (lat, lon).
-type Anchor = tuple[tuple[float, float], ...]
-
 # A stretch of track between two neighbouring points of an OSM way, as (lat, lon) each.
 type Stretch = tuple[tuple[float, float], tuple[float, float]]
 
 METRES_PER_DEGREE = 111_195
+
+
+@dataclass(frozen=True)
+class Anchor:
+    """A point a hop's shape must pass (an OSM node, "node/<id>"), or a stretch of track it must run along, in either
+    direction (an OSM way, "way/<id>"). Its points, as (lat, lon), are those it had when it was chosen."""
+
+    element: str
+    points: tuple[tuple[float, float], ...]
 
 
 @dataclass(frozen=True)
@@ -187,7 +192,7 @@ class ShapeBuilder:
         route: list[tuple[float, float]] = []
         reached = start
         for anchor in anchors:
-            points = list(anchor)
+            points = list(self._current_points(anchor))
             if metres_between(*reached, *points[-1]) < metres_between(*reached, *points[0]):
                 points.reverse()
 
@@ -195,6 +200,19 @@ class ShapeBuilder:
             reached = points[-1]
 
         return _through(start, [*route, *self._track_route(reached, end)], end)
+
+    def _current_points(self, anchor: Anchor) -> tuple[tuple[float, float], ...]:
+        """Where OSM has the anchor's element now, so it meets the tracks around it: they get redrawn. The points it
+        had when chosen where the tracks lack it."""
+        tracks = self._tracks()
+        current = tracks.graph.get("elements", {}).get(anchor.element)
+        if current is not None:
+            return current
+
+        if tracks.number_of_nodes() > 0:
+            logger.warning("OSM's tram tracks no longer have %s; using the points stored for it", anchor.element)
+
+        return anchor.points
 
     def _with_stops_beside_track(self, piece: list[tuple[float, float]]) -> list[tuple[float, float]]:
         """The operator's shapes run along the track to a stop's place on it, then out to the stop and back. Where a
@@ -316,7 +334,7 @@ class ShapeBuilder:
             self._osm_tracks = networkx.Graph()
             return self._osm_tracks
 
-        graph = track_graph((way["wkt"], way["nodes"]) for way in ways)
+        graph = track_graph((_osm_id(way["way"]), way["wkt"], way["nodes"]) for way in ways)
         if graph.number_of_nodes() == 0:
             logger.warning(
                 "QLever found no OSM tram tracks in relation %d; hops no regular trip runs get straight lines",
@@ -358,16 +376,24 @@ def _mark_crossings(tracks: networkx.Graph) -> None:
         return
 
     for crossing in crossings:
-        tracks.nodes[points[int(crossing["node"].rsplit("/", 1)[1])]]["crossing"] = True
+        tracks.nodes[points[_osm_id(crossing["node"])]]["crossing"] = True
 
 
-def track_graph(ways: Iterable[tuple[str, str]]) -> networkx.Graph:
-    """The tracks as a graph of points, from each way's WKT and its nodes ("<position>:<node ID>", one per point).
-    Ways meet where they share an OSM node: QLever may write one node's coordinates a 7th decimal apart in two ways,
-    so each node keeps the coordinates of the first way it appears in. Each point carries its node_id."""
+def _osm_id(uri: str) -> int:
+    """The ID at the end of an OSM element's URI."""
+    return int(uri.rsplit("/", 1)[1])
+
+
+def track_graph(ways: Iterable[tuple[int, str, str]]) -> networkx.Graph:
+    """The tracks as a graph of points, from each way's ID, its WKT and its nodes ("<position>:<node ID>", one per
+    point). Ways meet where they share an OSM node: QLever may write one node's coordinates a 7th decimal apart in two
+    ways, so each node keeps the coordinates of the first way it appears in. Each point carries its node_id, and the
+    graph the points of each OSM element ("node/<id>", "way/<id>")."""
     graph = networkx.Graph()
+    elements: dict[str, tuple[tuple[float, float], ...]] = {}
+    graph.graph["elements"] = elements
     located: dict[int, tuple[float, float]] = {}
-    for wkt, members in ways:
+    for way_id, wkt, members in ways:
         coordinates = [
             (round(float(lat), 7), round(float(lon), 7)) for lon, lat in re.findall(r"(-?[\d.]+) (-?[\d.]+)", wkt)
         ]
@@ -375,11 +401,15 @@ def track_graph(ways: Iterable[tuple[str, str]]) -> networkx.Graph:
             int(node_id) for _, node_id in sorted(tuple(map(int, member.split(":"))) for member in members.split())
         ]
         if len(node_ids) != len(coordinates):
-            logger.warning("An OSM way has %d points but %d nodes; leaving it out", len(coordinates), len(node_ids))
+            logger.warning(
+                "OSM way %d has %d points but %d nodes; leaving it out", way_id, len(coordinates), len(node_ids)
+            )
             continue
 
         points = [located.setdefault(node_id, point) for node_id, point in zip(node_ids, coordinates, strict=True)]
         graph.add_nodes_from((point, {"node_id": node_id}) for point, node_id in zip(points, node_ids, strict=True))
+        elements[f"way/{way_id}"] = tuple(points)
+        elements.update((f"node/{node_id}", (point,)) for point, node_id in zip(points, node_ids, strict=True))
         for a, b in zip(points, points[1:], strict=False):
             if a != b:
                 graph.add_edge(a, b, metres=metres_between(*a, *b))
