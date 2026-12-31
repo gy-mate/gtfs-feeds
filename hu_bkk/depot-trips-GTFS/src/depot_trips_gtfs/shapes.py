@@ -7,6 +7,7 @@ import itertools
 import logging
 import math
 import re
+import time
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ from depot_trips_gtfs.gtfs import GtfsArchive, ShapePoint, Stop, TramFeed
 logger = logging.getLogger(__name__)
 
 QLEVER_OSM_URL = "https://qlever.dev/api/osm-planet"
+# The waits before asking QLever again: with each try's timeout, well within the build job's half hour.
+QLEVER_RETRY_SECONDS = (15, 30, 60, 120)
 # The tram tracks within the area, joined at query time: QLever's OSM build no longer keeps which elements an area
 # contains (ogc:sfContains). Each way comes with its nodes' IDs as "<position>:<node ID>", one per point of its WKT, with
 # an x after those where two tracks cross without a switch.
@@ -325,13 +328,7 @@ class ShapeBuilder:
             return self._osm_tracks
 
         try:
-            response = httpx.post(
-                QLEVER_OSM_URL,
-                data={"query": TRAM_TRACKS_QUERY % {"area_relation": self.osm_area_relation}},
-                headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
-                timeout=120,
-            )
-            response.raise_for_status()
+            response = _ask_qlever(TRAM_TRACKS_QUERY % {"area_relation": self.osm_area_relation})
         except httpx.HTTPError as error:
             logger.warning("No OSM tram tracks from QLever (%s); hops no regular trip runs get straight lines", error)
             self._osm_tracks = networkx.Graph()
@@ -350,6 +347,33 @@ class ShapeBuilder:
         self._osm_tracks = graph
 
         return graph
+
+
+def _ask_qlever(query: str) -> httpx.Response:
+    """QLever's answer to a query over its OSM data, asked again after a while when it is busy or can't be reached.
+    Raises the last try's error."""
+    for wait_seconds in (*QLEVER_RETRY_SECONDS, None):
+        try:
+            response = httpx.post(
+                QLEVER_OSM_URL,
+                data={"query": query},
+                headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
+                timeout=120,
+            )
+            response.raise_for_status()
+
+            return response
+        except httpx.HTTPError as error:
+            refused = isinstance(error, httpx.HTTPStatusError) and not (
+                error.response.status_code == httpx.codes.TOO_MANY_REQUESTS or error.response.is_server_error
+            )
+            if refused or wait_seconds is None:
+                raise
+
+            logger.info("QLever didn't answer (%s); asking again in %d s", error, wait_seconds)
+            time.sleep(wait_seconds)
+
+    raise AssertionError("the last try returns or raises")
 
 
 def track_graph(ways: Iterable[tuple[str, str, str]]) -> networkx.Graph:
