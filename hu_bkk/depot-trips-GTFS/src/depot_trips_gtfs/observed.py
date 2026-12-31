@@ -3,7 +3,6 @@ passenger trips, and how well a planned path fits the tracks they drew."""
 
 import logging
 import math
-import re
 import sys
 from array import array
 from collections import defaultdict
@@ -11,14 +10,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import httpx
 import networkx
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
 
+from depot_trips_gtfs import overpass
 from depot_trips_gtfs.gtfs import Stop
 from depot_trips_gtfs.paths import TramNetwork
-from depot_trips_gtfs.shapes import QLEVER_OSM_URL, USER_AGENT, metres_between
+from depot_trips_gtfs.shapes import metres_between
 
 logger = logging.getLogger(__name__)
 
@@ -49,14 +48,6 @@ DENSIFY_METRES = 10
 COVERAGE_STEP_METRES = 25
 FAR_METRES = 500
 GRID_CELL_METRES = 50
-
-OSM_AREAS_QUERY = """
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-SELECT ?area ?wkt WHERE {
-  VALUES ?area { %(values)s }
-  ?area geo:hasGeometry/geo:asWKT ?wkt .
-}
-"""
 
 # Effects of an alert that close tracks or move a line off them.
 TRACK_EFFECTS = frozenset({"NO_SERVICE", "DETOUR", "MODIFIED_SERVICE", "STOP_MOVED"})
@@ -462,33 +453,50 @@ class Area:
 
 
 def fetch_osm_areas(osm_ids: Iterable[str]) -> dict[str, Area]:
-    """The areas of OSM ways and relations ("way/<id>", "relation/<id>"), from QLever's OSM planet."""
+    """The areas OSM has now for ways and multipolygon relations ("way/<id>", "relation/<id>")."""
     wanted = sorted(set(osm_ids))
     if not wanted:
         return {}
 
-    values = " ".join(f"<https://www.openstreetmap.org/{osm_id}>" for osm_id in wanted)
-    response = httpx.post(
-        QLEVER_OSM_URL,
-        data={"query": OSM_AREAS_QUERY % {"values": values}},
-        headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
-        timeout=120,
-    )
-    response.raise_for_status()
-
+    selected = "".join(f"{kind}({number});" for kind, number in (osm_id.split("/") for osm_id in wanted))
     areas = {}
-    for binding in response.json()["results"]["bindings"]:
-        osm_id = binding["area"]["value"].removeprefix("https://www.openstreetmap.org/")
-        rings = []
-        for ring_text in re.findall(r"\(\(?([^()]+)\)", binding["wkt"]["value"]):
-            rings.append([(float(lat), float(lon)) for lon, lat in re.findall(r"(-?[\d.]+) (-?[\d.]+)", ring_text)])
-        areas[osm_id] = Area(rings)
+    for element in overpass.ask(f"({selected});out geom;"):
+        outlines = (
+            [element]
+            if element["type"] == "way"
+            else [member for member in element["members"] if member["type"] == "way" and member["role"] == "outer"]
+        )
+        lines = [[(point["lat"], point["lon"]) for point in outline["geometry"]] for outline in outlines]
+        area = Area(_closed_rings(lines))
+        if area.rings:
+            areas[f"{element['type']}/{element['id']}"] = area
 
     missing = set(wanted) - set(areas)
     if missing:
         logger.warning("No area in OSM for %s", ", ".join(sorted(missing)))
 
     return areas
+
+
+def _closed_rings(lines: Iterable[Sequence[LatLon]]) -> list[list[LatLon]]:
+    """The rings that lines form where they share their ends, in whichever direction each is drawn. Lines that don't
+    close are left out."""
+    left = [list(line) for line in lines]
+    rings = []
+    while left:
+        ring = left.pop()
+        while ring[0] != ring[-1]:
+            following = next((line for line in left if ring[-1] in (line[0], line[-1])), None)
+            if following is None:
+                break
+
+            left.remove(following)
+            ring += (following if following[0] == ring[-1] else following[::-1])[1:]
+
+        if ring[0] == ring[-1]:
+            rings.append(ring)
+
+    return rings
 
 
 class LocalPlane:

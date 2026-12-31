@@ -48,7 +48,6 @@ build-backend = "setuptools.build_meta"
 [dependency-groups]
 dev = [
     "boto3-stubs[s3]>=1.45.8",
-    "osmium>=4.4.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "ty>=1.5.0",

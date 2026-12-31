@@ -9,7 +9,7 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import Engine, delete, func, insert, select, text
+from sqlalchemy import Engine, and_, delete, func, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as upsert
 
 from depot_trips_gtfs.bkv.schedule import ChainOnService, RunTrip, clock_digits, trip_suffix
@@ -81,6 +81,24 @@ class FeedStore:
     def built_days(self) -> dict[datetime.date, BuiltDay]:
         with session_factory(self.engine)() as session:
             return {day.service_date: day for day in session.scalars(select(BuiltDay))}
+
+    def first_departures(self, window_start: datetime.date) -> dict[datetime.date, int]:
+        """When each stored day's first published trip starts, from `window_start` on, in seconds past midnight."""
+        query = (
+            select(FeedTrip.service_date, func.min(FeedTripStop.seconds).label("first_seconds"))
+            .join(
+                FeedTripStop,
+                and_(
+                    FeedTripStop.service_date == FeedTrip.service_date,
+                    FeedTripStop.trip_key == FeedTrip.trip_key,
+                    FeedTripStop.stop_index == FeedTrip.published_from,
+                ),
+            )
+            .where(FeedTrip.service_date >= window_start)
+            .group_by(FeedTrip.service_date)
+        )
+        with self.engine.connect() as connection:
+            return {row.service_date: row.first_seconds for row in connection.execute(query)}
 
     def load(
         self,

@@ -1,58 +1,28 @@
 """Builds a shape for each stop sequence. Each hop between two stops follows the first of: the OSM tracks chosen for
-it, the feed's own shape where a regular trip runs it, the shortest path over OSM's tram tracks (fetched from
-QLever), a straight line."""
+it, the feed's own shape where a regular trip runs it, the shortest path over OSM's tram tracks (read from
+Overpass), a straight line."""
 
+import datetime
 import hashlib
 import itertools
 import logging
 import math
-import re
-import time
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-import httpx
 import networkx
 
+from depot_trips_gtfs import overpass
 from depot_trips_gtfs.gtfs import GtfsArchive, ShapePoint, Stop, TramFeed
 
 logger = logging.getLogger(__name__)
 
-QLEVER_OSM_URL = "https://qlever.dev/api/osm-planet"
-# The waits before asking QLever again: with each try's timeout, well within the build job's half hour.
-QLEVER_RETRY_SECONDS = (15, 30, 60, 120)
-# The tram tracks within the area, joined at query time: QLever's OSM build no longer keeps which elements an area
-# contains (ogc:sfContains). Each way comes with its nodes' IDs as "<position>:<node ID>", one per point of its WKT, with
-# an x after those where two tracks cross without a switch.
-TRAM_TRACKS_QUERY = """
-PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX osmrel: <https://www.openstreetmap.org/relation/>
-PREFIX osmway: <https://www.openstreetmap.org/way/>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX spatialSearch: <https://qlever.cs.uni-freiburg.de/spatialSearch/>
-SELECT ?way ?wkt (GROUP_CONCAT(?member; separator=" ") AS ?nodes) WHERE {
-  ?way osmkey:railway "tram" ;
-       geo:hasGeometry/geo:asWKT ?wkt ;
-       osmway:member ?entry .
-  ?entry osmway:member_id ?node ;
-         osmway:member_pos ?position .
-  OPTIONAL {
-    ?node osmkey:railway "railway_crossing" .
-    BIND("x" AS ?crossing)
-  }
-  BIND(CONCAT(STR(?position), ":", REPLACE(STR(?node), "^.*/", ""), COALESCE(?crossing, "")) AS ?member)
-  SERVICE spatialSearch: {
-    _:config spatialSearch:algorithm spatialSearch:libspatialjoin ;
-             spatialSearch:left ?wkt ;
-             spatialSearch:right ?area ;
-             spatialSearch:joinType spatialSearch:within .
-    { osmrel:%(area_relation)d geo:hasGeometry/geo:asWKT ?area . }
-  }
-}
-GROUP BY ?way ?wkt
-"""
-USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
+# Every tram track with a part inside the area, then their nodes, whose tags tell where two tracks cross without a
+# switch.
+TRAM_TRACKS_QUERY = "area(%(area)d)->.area;way[railway=tram](area.area);out body;>;out body qt;"
+# Overpass numbers the area of an OSM relation this much above it.
+OVERPASS_RELATION_AREAS = 3_600_000_000
 
 # An OSM route much longer than the straight line between two stops has found the wrong tracks.
 OSM_DETOUR_FACTOR = 3
@@ -96,10 +66,14 @@ METRES_PER_DEGREE = 111_195
 @dataclass(frozen=True)
 class Anchor:
     """A point a hop's shape must pass (an OSM node, "node/<id>"), or a stretch of track it must run along, in either
-    direction (an OSM way, "way/<id>"). Its points, as (lat, lon), are those it had when it was chosen."""
+    direction (an OSM way, "way/<id>"), and when it was chosen."""
 
     element: str
-    points: tuple[tuple[float, float], ...]
+    chosen: datetime.datetime
+
+
+class MissingOsmElementError(ValueError):
+    """OSM has none of a chosen element, neither among the tracks nor when it was chosen."""
 
 
 @dataclass(frozen=True)
@@ -117,13 +91,16 @@ class ShapeBuilder:
         stops: dict[str, Stop],
         osm_area_relation: int,
         hints: Mapping[tuple[str, str], tuple[Anchor, ...]] | None = None,
+        tracks_as_of: datetime.datetime | None = None,
     ) -> None:
-        """hints: for a hop (from stop ID, to stop ID), the anchors its shape passes in order."""
+        """hints: for a hop (from stop ID, to stop ID), the anchors its shape passes in order. tracks_as_of: when OSM's
+        tracks are taken from (default: now)."""
         self.archive = archive
         self.feed = feed
         self.stops = stops
         self.osm_area_relation = osm_area_relation
         self.hints = hints or {}
+        self.tracks_as_of = tracks_as_of
         self._osm_tracks: networkx.Graph | None = None
         self._osm_turns: networkx.DiGraph | None = None
         self._osm_stretches = _StretchIndex(())
@@ -132,6 +109,9 @@ class ShapeBuilder:
         hops = {hop for sequence in stop_sequences for hop in zip(sequence, sequence[1:], strict=False)}
         templates = self._hop_templates(hops - self.hints.keys())
         feed_shapes = self.archive.shapes({shape_id for shape_id, _, _ in templates.values()})
+        hinted = hops & self.hints.keys()
+        if hinted:
+            self._locate_lost_anchors(anchor for hop in hinted for anchor in self.hints[hop])
 
         pieces = {}
         sources = {"chosen tracks": 0, "feed": 0, "OSM": 0, "straight line": 0}
@@ -192,7 +172,7 @@ class ShapeBuilder:
         route: list[tuple[float, float]] = []
         reached = start
         for anchor in anchors:
-            points = list(self._current_points(anchor))
+            points = list(self._tracks().graph["elements"][anchor.element])
             if metres_between(*reached, *points[-1]) < metres_between(*reached, *points[0]):
                 points.reverse()
 
@@ -201,18 +181,23 @@ class ShapeBuilder:
 
         return _through(start, [*route, *self._track_route(reached, end)], end)
 
-    def _current_points(self, anchor: Anchor) -> tuple[tuple[float, float], ...]:
-        """Where OSM has the anchor's element now, so it meets the tracks around it: they get redrawn. The points it
-        had when chosen where the tracks lack it."""
-        tracks = self._tracks()
-        current = tracks.graph.get("elements", {}).get(anchor.element)
-        if current is not None:
-            return current
+    def _locate_lost_anchors(self, anchors: Iterable[Anchor]) -> None:
+        """Put the elements the tracks lack, as they were not mapped yet or no longer are, among their elements: where
+        OSM had them when they were chosen."""
+        elements = self._tracks().graph["elements"]
+        lost_by_time: dict[datetime.datetime, set[str]] = defaultdict(set)
+        for anchor in anchors:
+            if anchor.element not in elements:
+                lost_by_time[anchor.chosen].add(anchor.element)
 
-        if tracks.number_of_nodes() > 0:
-            logger.warning("OSM's tram tracks no longer have %s; using the points stored for it", anchor.element)
+        for chosen, lost in sorted(lost_by_time.items()):
+            logger.warning("OSM's tram tracks lack %s; using them as of %s", ", ".join(sorted(lost)), chosen)
+            found = _elements_at(chosen, lost)
+            missing = lost - found.keys()
+            if missing:
+                raise MissingOsmElementError(f"OSM had no {', '.join(sorted(missing))} at {chosen}")
 
-        return anchor.points
+            elements |= {element: found[element] for element in lost}
 
     def _with_stops_beside_track(self, piece: list[tuple[float, float]]) -> list[tuple[float, float]]:
         """The operator's shapes run along the track to a stop's place on it, then out to the stop and back. Where a
@@ -234,10 +219,7 @@ class ShapeBuilder:
 
     def _cuts_across(self, stop: tuple[float, float], next_point: tuple[float, float]) -> bool:
         """Whether a stop beside the track is joined to a point of it that isn't the nearest one."""
-        turns = self._track_turns()
-        if turns.number_of_nodes() == 0:
-            return False
-
+        self._track_turns()
         metres_off = min(_place_on(stop, *stretch)[1] for stretch in self._osm_stretches.around(stop))
 
         return metres_off > ON_TRACK_METRES and metres_between(*stop, *next_point) > metres_off * CUTTING_ACROSS_FACTOR
@@ -245,12 +227,9 @@ class ShapeBuilder:
     def _track_route(self, start: tuple[float, float], end: tuple[float, float]) -> list[tuple[float, float]]:
         """The track points between two points along the shortest way a tram can go over OSM's tram tracks, from the
         place on the track beside the one to the place beside the other. It turns back over a switch only where it
-        can't get there otherwise. Empty where the tracks can't be read, don't connect the points, or only by a detour
-        too long to be right."""
+        can't get there otherwise. Empty where the tracks don't connect the points, or only by a detour too long to be
+        right."""
         turns = self._track_turns()
-        if turns.number_of_nodes() == 0:
-            return []
-
         longest = metres_between(*start, *end) * OSM_DETOUR_FACTOR + OSM_DETOUR_METRES
         self._link_ends(turns, start, end)
         try:
@@ -324,93 +303,54 @@ class ShapeBuilder:
         return turns
 
     def _tracks(self) -> networkx.Graph:
-        if self._osm_tracks is not None:
-            return self._osm_tracks
+        if self._osm_tracks is None:
+            area = OVERPASS_RELATION_AREAS + self.osm_area_relation
+            self._osm_tracks = track_graph(overpass.ask(TRAM_TRACKS_QUERY % {"area": area}, self.tracks_as_of))
 
-        try:
-            response = _ask_qlever(TRAM_TRACKS_QUERY % {"area_relation": self.osm_area_relation})
-        except httpx.HTTPError as error:
-            logger.warning("No OSM tram tracks from QLever (%s); hops no regular trip runs get straight lines", error)
-            self._osm_tracks = networkx.Graph()
-            return self._osm_tracks
-
-        graph = track_graph(
-            (binding["way"]["value"], binding["wkt"]["value"], binding["nodes"]["value"])
-            for binding in response.json()["results"]["bindings"]
-        )
-        if graph.number_of_nodes() == 0:
-            logger.warning(
-                "QLever found no OSM tram tracks in relation %d; hops no regular trip runs get straight lines",
-                self.osm_area_relation,
-            )
-
-        self._osm_tracks = graph
-
-        return graph
+        return self._osm_tracks
 
 
-def _ask_qlever(query: str) -> httpx.Response:
-    """QLever's answer to a query over its OSM data, asked again after a while when it is busy or can't be reached.
-    Raises the last try's error."""
-    for wait_seconds in (*QLEVER_RETRY_SECONDS, None):
-        try:
-            response = httpx.post(
-                QLEVER_OSM_URL,
-                data={"query": query},
-                headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
-                timeout=120,
-            )
-            response.raise_for_status()
-
-            return response
-        except httpx.HTTPError as error:
-            refused = isinstance(error, httpx.HTTPStatusError) and not (
-                error.response.status_code == httpx.codes.TOO_MANY_REQUESTS or error.response.is_server_error
-            )
-            if refused or wait_seconds is None:
-                raise
-
-            logger.info("QLever didn't answer (%s); asking again in %d s", error, wait_seconds)
-            time.sleep(wait_seconds)
-
-    raise AssertionError("the last try returns or raises")
-
-
-def track_graph(ways: Iterable[tuple[str, str, str]]) -> networkx.Graph:
-    """The tracks as a graph of points, from each way's URI, its WKT and its nodes ("<position>:<node ID>", one per
-    point, with an x after a crossing's). Ways meet where they share an OSM node: QLever may write one node's
-    coordinates a 7th decimal apart in two ways, so each node keeps the coordinates of the first way it appears in.
-    The points of crossings are marked as such, and the graph knows the points of each OSM element ("node/<id>",
+def track_graph(osm_elements: Iterable[dict]) -> networkx.Graph:
+    """The tracks as a graph of points, from Overpass's ways and their nodes. Ways meet where they share a node. The
+    points of crossings are marked as such, and the graph knows the points of each OSM element ("node/<id>",
     "way/<id>")."""
-    graph = networkx.Graph()
-    elements: dict[str, tuple[tuple[float, float], ...]] = {}
-    graph.graph["elements"] = elements
-    located: dict[int, tuple[float, float]] = {}
-    for way_uri, wkt, members in ways:
-        way = f"way/{way_uri.rsplit('/', 1)[-1]}"
-        coordinates = [
-            (round(float(lat), 7), round(float(lon), 7)) for lon, lat in re.findall(r"(-?[\d.]+) (-?[\d.]+)", wkt)
-        ]
-        nodes = sorted(
-            (int(position), int(node_id), crossing == "x")
-            for position, node_id, crossing in re.findall(r"(\d+):(\d+)(x?)", members)
-        )
-        node_ids = [node_id for _, node_id, _ in nodes]
-        if len(node_ids) != len(coordinates):
-            logger.warning("OSM %s has %d points but %d nodes; leaving it out", way, len(coordinates), len(node_ids))
-            continue
+    osm_elements = list(osm_elements)
+    elements = _element_points(osm_elements)
+    graph = networkx.Graph(elements=elements)
+    for element in osm_elements:
+        if element["type"] == "node" and element.get("tags", {}).get("railway") == "railway_crossing":
+            graph.add_node((element["lat"], element["lon"]), crossing=True)
 
-        points = [located.setdefault(node_id, point) for node_id, point in zip(node_ids, coordinates, strict=True)]
-        graph.add_nodes_from(
-            (point, {"crossing": crossing}) for point, (_, _, crossing) in zip(points, nodes, strict=True)
-        )
-        elements[way] = tuple(points)
-        elements.update((f"node/{node_id}", (point,)) for point, node_id in zip(points, node_ids, strict=True))
-        for a, b in zip(points, points[1:], strict=False):
+    # The servers list the ways in different orders; the graph is the same whichever answers.
+    for way in sorted((element for element in osm_elements if element["type"] == "way"), key=lambda way: way["id"]):
+        for a, b in itertools.pairwise(elements[f"way/{way['id']}"]):
             if a != b:
                 graph.add_edge(a, b, metres=metres_between(*a, *b))
 
     return graph
+
+
+def _element_points(osm_elements: Iterable[dict]) -> dict[str, tuple[tuple[float, float], ...]]:
+    """The points, as (lat, lon), of Overpass's nodes and of the ways over them: "node/<id>" and "way/<id>"."""
+    located: dict[int, tuple[float, float]] = {}
+    nodes_by_way: dict[int, list[int]] = {}
+    for element in osm_elements:
+        if element["type"] == "node":
+            located[element["id"]] = (element["lat"], element["lon"])
+        elif element["type"] == "way":
+            nodes_by_way[element["id"]] = element["nodes"]
+
+    points: dict[str, tuple[tuple[float, float], ...]] = {f"node/{node}": (point,) for node, point in located.items()}
+    points |= {f"way/{way}": tuple(located[node] for node in nodes) for way, nodes in nodes_by_way.items()}
+
+    return points
+
+
+def _elements_at(moment: datetime.datetime, elements: Iterable[str]) -> dict[str, tuple[tuple[float, float], ...]]:
+    """Where OSM had these elements at a time, by their "node/<id>" or "way/<id>"."""
+    selected = "".join(f"{kind}({number});" for kind, number in (element.split("/") for element in sorted(elements)))
+
+    return _element_points(overpass.ask(f"({selected});(._;>;);out body;", moment))
 
 
 def _through(

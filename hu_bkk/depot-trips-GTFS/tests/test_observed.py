@@ -1,7 +1,11 @@
+import pytest
+
+from depot_trips_gtfs import overpass
 from depot_trips_gtfs.observed import (
     Area,
     ObservedAlert,
     Timeline,
+    fetch_osm_areas,
     find_stays,
     fit,
     legs_around_stays,
@@ -146,3 +150,32 @@ def test_an_area_contains_points_inside_it_and_within_its_buffer():
     assert not square.contains((BASE_LAT + STEP, BASE_LON - 0.0003))  # 23 m west
     assert square.contains((BASE_LAT + STEP, BASE_LON - 0.0003), buffer_metres=30)
     assert not square.contains(north(3), buffer_metres=30)
+
+
+def test_osm_areas_are_joined_from_the_open_ways_around_them(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    a, b, c, d = north(0), north(2), (BASE_LAT + 2 * STEP, BASE_LON + 0.003), (BASE_LAT, BASE_LON + 0.003)
+
+    def line(*points: tuple[float, float]) -> list[dict[str, float]]:
+        return [{"lat": lat, "lon": lon} for lat, lon in points]
+
+    def outer(*points: tuple[float, float]) -> dict:
+        return {"type": "way", "ref": 1, "role": "outer", "geometry": line(*points)}
+
+    asked = []
+    elements = [
+        {"type": "way", "id": 1, "geometry": line(a, b, c, d, a)},
+        # The second way is drawn the other way round.
+        {"type": "relation", "id": 2, "members": [outer(a, b), outer(d, c, b), outer(d, a)]},
+        {"type": "relation", "id": 3, "members": [outer(a, b), outer(c, d)]},
+    ]
+    monkeypatch.setattr(overpass, "ask", lambda statements: asked.append(statements) or elements)
+
+    areas = fetch_osm_areas(["way/1", "relation/2", "relation/3"])
+
+    assert asked == ["(relation(2);relation(3);way(1););out geom;"]
+    assert areas.keys() == {"way/1", "relation/2"}
+    assert all(area.contains((BASE_LAT + STEP, BASE_LON + 0.001)) for area in areas.values())
+    assert not any(area.contains((BASE_LAT + STEP, BASE_LON - 0.001)) for area in areas.values())
+    assert "relation/3" in caplog.text

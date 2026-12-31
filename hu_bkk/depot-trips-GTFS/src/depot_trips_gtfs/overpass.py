@@ -1,0 +1,108 @@
+"""Reads OpenStreetMap from the Overpass servers in OVERPASS_URLS, as it is now or as it was at a past date: each server
+is asked only when those before it didn't answer."""
+
+import datetime
+import logging
+import os
+import time
+import urllib.parse
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
+
+# How long a server may work on a query, and how long to wait for its answer. Three rounds over four servers stay well
+# within the build job's half hour.
+SERVER_SECONDS = 50
+ANSWER_TIMEOUT = httpx.Timeout(60, connect=10)
+# The waits before asking all servers again.
+ROUND_WAITS_SECONDS = (30, 120)
+# Servers follow OSM's edits a few minutes late. One farther behind the date asked for doesn't know that date yet.
+MOST_BEHIND = datetime.timedelta(days=1)
+
+
+class OverpassError(Exception):
+    """No Overpass server answered. Names the servers by their hosts only: an address may hold an API key."""
+
+
+class _UnusableAnswerError(Exception):
+    """Why one server's answer can't be used, without its address."""
+
+
+def ask(statements: str, as_of: datetime.datetime | None = None) -> list[dict]:
+    """The OSM elements a query's statements output, as they were at a date (default: now). An answer without any counts
+    as none: a server may have lost its areas."""
+    settings = f"[out:json][timeout:{SERVER_SECONDS}]"
+    if as_of is not None:
+        settings += f'[date:"{as_of.astimezone(datetime.UTC):%Y-%m-%dT%H:%M:%SZ}"]'
+    query = f"{settings};{statements}"
+
+    servers = _servers()
+    reasons: dict[str, str] = {}
+    for wait_seconds in (*ROUND_WAITS_SECONDS, None):
+        for host, url in servers:
+            try:
+                elements = _ask_server(url, query, as_of)
+            except _UnusableAnswerError as error:
+                reasons[host] = str(error)
+                logger.warning("Overpass at %s didn't answer: %s", host, error)
+                continue
+
+            logger.info("Read %d OSM elements from Overpass at %s", len(elements), host)
+
+            return elements
+
+        if wait_seconds is not None:
+            logger.warning("No Overpass server answered; asking them again in %d s", wait_seconds)
+            time.sleep(wait_seconds)
+
+    raise OverpassError(
+        "No Overpass server answered: " + ", ".join(f"{host} ({reason})" for host, reason in reasons.items())
+    )
+
+
+def _servers() -> list[tuple[str, str]]:
+    """Each server's host and the address it takes queries at, in the order to ask them. Those that need the API key are
+    left out while it is empty."""
+    key = os.environ["FAIRWAYMAPPER_API_KEY"]
+    servers = []
+    for address in os.environ["OVERPASS_URLS"].split():
+        if "{key}" in address and not key:
+            continue
+
+        url = address.replace("{key}", urllib.parse.quote(key, safe="")).rstrip("/") + "/interpreter"
+        servers.append((urllib.parse.urlsplit(url).hostname or "", url))
+
+    return servers
+
+
+def _ask_server(url: str, query: str, as_of: datetime.datetime | None) -> list[dict]:
+    try:
+        response = httpx.post(url, data={"data": query}, headers={"User-Agent": USER_AGENT}, timeout=ANSWER_TIMEOUT)
+    except httpx.HTTPError as error:
+        # Its message may hold the address.
+        raise _UnusableAnswerError(type(error).__name__) from None
+
+    if response.status_code != httpx.codes.OK:
+        raise _UnusableAnswerError(f"HTTP {response.status_code}")
+
+    try:
+        answer = response.json()
+        elements = answer["elements"]
+        data_from = datetime.datetime.fromisoformat(answer["osm3s"]["timestamp_osm_base"])
+    except ValueError, KeyError, TypeError:
+        raise _UnusableAnswerError("not an Overpass answer in JSON") from None
+
+    # Overpass reports a query it gave up halfway with a remark, beside what it had found until then.
+    if answer.get("remark"):
+        raise _UnusableAnswerError(f"unfinished: {answer['remark']}")
+
+    if as_of is not None and data_from < as_of - MOST_BEHIND:
+        raise _UnusableAnswerError(f"its data is of {data_from:%Y-%m-%d %H:%M} UTC, older than the date asked for")
+
+    if not elements:
+        raise _UnusableAnswerError("it found nothing")
+
+    return elements

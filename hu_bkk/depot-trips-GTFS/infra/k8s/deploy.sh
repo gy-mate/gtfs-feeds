@@ -15,7 +15,7 @@ echo "Deploying $IMAGE"
 
 # Only these are substituted; the manifests' $(…) references are Kubernetes' own.
 variables='${IMAGE} ${TF_VAR_hostname} ${MAIL_OWNER} ${AWS_ACCESS_KEY_ID} ${AWS_SECRET_ACCESS_KEY} ${BKK_API_KEY}'
-variables+=' ${POSTGRES_USER} ${POSTGRES_PASSWORD} ${POSTGRES_DB}'
+variables+=' ${FAIRWAYMAPPER_API_KEY} ${POSTGRES_USER} ${POSTGRES_PASSWORD} ${POSTGRES_DB}'
 
 apply() {
   for manifest in "$@"; do

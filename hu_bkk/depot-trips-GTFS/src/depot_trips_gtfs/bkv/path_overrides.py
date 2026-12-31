@@ -1,5 +1,6 @@
 """Where BKV's depot runs' path and shape decisions are kept: paths.yaml and shape_hops.yaml, beside the code."""
 
+import datetime
 from pathlib import Path
 
 import yaml
@@ -10,10 +11,6 @@ PATHS_FILE = Path(__file__).with_name("paths.yaml")
 SHAPE_HOPS_FILE = Path(__file__).with_name("shape_hops.yaml")
 
 
-class UnresolvedShapeHopError(ValueError):
-    """An OSM element of shape_hops.yaml has no points yet: `depot-trips-gtfs BKV resolve-shape-hops` adds them."""
-
-
 def load_shape_hops(path: Path = SHAPE_HOPS_FILE) -> dict[tuple[str, str], tuple[Anchor, ...]]:
     """The OSM tracks chosen for hops: (from stop ID, to stop ID) → each node and way passed, in order."""
     if not path.exists():
@@ -21,17 +18,15 @@ def load_shape_hops(path: Path = SHAPE_HOPS_FILE) -> dict[tuple[str, str], tuple
 
     hints = {}
     for entry in yaml.safe_load(path.read_text(encoding="utf-8")) or []:
-        anchors = []
-        for element in entry["via"]:
-            points = element.get("points")
-            if not points:
-                raise UnresolvedShapeHopError(
-                    f"{element['element']} of the hop {entry['from']} → {entry['to']} in {path.name} has no points; "
-                    "run `depot-trips-gtfs BKV resolve-shape-hops`"
-                )
+        chosen = entry.get("chosen")
+        if not isinstance(chosen, datetime.datetime) or chosen.tzinfo is None:
+            raise ValueError(
+                f"{path.name}: `chosen` of the hop {entry['from']} → {entry['to']} must be a time with its UTC offset, "
+                f"such as 2026-12-31T01:48:18+01:00, not {chosen}"
+            )
 
-            anchors.append(Anchor(element["element"], tuple((float(lat), float(lon)) for lat, lon in points)))
-
-        hints[(str(entry["from"]), str(entry["to"]))] = tuple(anchors)
+        hints[(str(entry["from"]), str(entry["to"]))] = tuple(
+            Anchor(passed["element"], chosen) for passed in entry["via"]
+        )
 
     return hints

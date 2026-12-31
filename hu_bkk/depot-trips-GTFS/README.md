@@ -45,11 +45,16 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
   database, with the rest of each vehicle's runs, for the realtime feed.
 - **What else.** Agency, routes and stops are copied from BKK's feed, as far as the trips use them, so
   apps that load both feeds show the depot trips under the familiar lines. Shapes come from BKK's shapes, and from
-  OSM's tram tracks (via [QLever](https://qlever.dev)) where no regular trip runs a stretch: turning only on
-  switches, on the right-hand track of a pair, and joined to each stop at a right angle. Where neither runs where the
-  trams do, [`shape_hops.yaml`](src/depot_trips_gtfs/bkv/shape_hops.yaml) names the OSM nodes and ways a hop between
-  two stops passes. The build looks them up in OSM's current tracks. For those OSM no longer has, it takes the points
-  kept in the file, which `depot-trips-gtfs BKV resolve-shape-hops` reads from a fixed OSM extract, named there.
+  OSM's tram tracks where no regular trip runs a stretch: turning only on switches, on the right-hand track of a pair,
+  and joined to each stop at a right angle. Where neither runs where the trams do,
+  [`shape_hops.yaml`](src/depot_trips_gtfs/bkv/shape_hops.yaml) names the OSM nodes and ways a hop between two stops
+  passes.
+- **Which OSM tracks.** The build reads them through the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
+  as they were when the zip's first trip starts, so an edit in OSM reaches the shapes about 30 days later. Nodes and
+  ways named in `shape_hops.yaml` that OSM didn't have then, or no longer had, are taken as of the time they were
+  `chosen`, which the file gives with its UTC offset. The servers in `OVERPASS_URLS` are asked in turn until one
+  answers. If none does in three rounds, the build stops with an error, keeps the zip as it is, and the next hourly run
+  tries again.
 
 ### How the realtime feed is made
 
@@ -119,7 +124,6 @@ BKK_API_KEY=… uv run depot-trips-gtfs BKV realtime --once TripUpdates.pb  # fr
 uv run depot-trips-gtfs BKV review-paths --gtfs budapest_gtfs.zip --sheet sheets/*.xlsx --out paths-report.json
 uv run depot-trips-gtfs BKV verify-paths --gtfs budapest_gtfs.zip --sheet sheet.xlsx \
   --observed-gtfs gtfs_valid_while_recording.zip --snapshots snapshots/ --out observed-report.json
-uv run depot-trips-gtfs BKV resolve-shape-hops --pbf hungary-260101.osm.pbf  # the extract shape_hops.yaml names
 uv run depot-trips-gtfs BKV foi --dry-run  # the request that is due, printed; with POSTGRES_HOST, from the real state
 uv run ruff format && uv run ruff check && uv run ty check && uv run pytest
 ```
@@ -282,8 +286,14 @@ Follow these steps in order, running the commands from this folder. Whenever a s
     > subdomain and the app forwards every received mail to me.
 
     Once granted, the console's *Account dashboard* no longer shows the sandbox box.
-14. **BKK → `BKK_API_KEY`**: the key the realtime server reads BKK's feeds and Futár's vehicle positions with.
-    Register at [opendata.bkk.hu](https://opendata.bkk.hu) and create one there.
+14. **API keys → `BKK_API_KEY`, `FAIRWAYMAPPER_API_KEY`**:
+    - `BKK_API_KEY` is the key the realtime server reads BKK's feeds and Futár's vehicle positions with. Register at
+      [opendata.bkk.hu](https://opendata.bkk.hu) and create one there.
+    - `FAIRWAYMAPPER_API_KEY` is for the last of the Overpass servers in `OVERPASS_URLS`; leave it empty to do without
+      that server. On [FairwayMapper](https://www.fairwaymapper.com), open *API → Keys & usage*, sign in with
+      OpenStreetMap, enter a label and press *Generate key*. Copy the key right away: it is shown only once. Community
+      keys are free for active OSM mappers. A key expires when it isn't used for a while, and the build only asks this
+      server when the others fail, so check now and then that it is still active on the same page.
 15. **Database → `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`**: values you choose once, e.g. `depot_trips`,
     the output of `openssl rand -hex 24`, and `depot_trips`. The cluster creates the database with them (step 18). For
     local runs against it, also set `POSTGRES_HOST` to `TF_VAR_hostname`'s value (`POSTGRES_PORT` stays `5432`), and

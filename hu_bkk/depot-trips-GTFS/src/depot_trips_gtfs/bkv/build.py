@@ -3,7 +3,8 @@
 Every run:
 1. fetches BKK's static feed;
 2. processes it with the sheets of the days not built yet, or built from another sheet or BKK feed: days already
-   past are never built again, so they stay after BKK's feed drops them;
+   past are never built again, so they stay after BKK's feed drops them. Their shapes follow OSM's tram tracks as they
+   were when the feed's first trip starts, and nothing is stored while no Overpass server can be read;
 3. loads those days into the database, and drops the days before the rolling window;
 4. writes the zip from the database's views, and uploads it when it changed and gtfsclean and MobilityData's GTFS
    validator find no error in it (feed_checks.py).
@@ -17,6 +18,7 @@ import os
 import re
 import tempfile
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -108,7 +110,7 @@ def build_and_upload(gtfs: str | None, sheets: str | None, out_dir: Path | None,
         # 2. Process.
         sources = list_sheets(sheets or exports_prefix_uri())
         todo = days_to_process(sources, store.built_days(), today, archive.coverage(), bkk_feed_version, window_start)
-        processed = process(archive, todo, downloads_dir)
+        processed = process(archive, todo, downloads_dir, store.first_departures(window_start), now)
 
         # 3. Load.
         store.load(
@@ -209,8 +211,16 @@ class Processed:
     bkk_rows: BkkRows
 
 
-def process(archive: GtfsArchive, todo: list[SheetSource], downloads_dir: Path) -> Processed:
-    """Each day's chains on the BKK services running that day, and the shapes of their published trips."""
+def process(
+    archive: GtfsArchive,
+    todo: list[SheetSource],
+    downloads_dir: Path,
+    stored_departures: Mapping[datetime.date, int],
+    now: datetime.datetime,
+) -> Processed:
+    """Each day's chains on the BKK services running that day, and the shapes of their published trips, over OSM's
+    tracks as they were when the feed's first trip starts. stored_departures: when the first published trip of each day
+    built earlier starts, in seconds past midnight."""
     if not todo:
         return Processed([], None, {}, {}, BkkRows([], [], []))
 
@@ -260,11 +270,34 @@ def process(archive: GtfsArchive, todo: list[SheetSource], downloads_dir: Path) 
             if trip.published
         }
     )
-    shapes = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION, load_shape_hops()).build(
-        sequences, SHAPE_ID_PREFIX
+    tracks_as_of = min(feed_start(days, stored_departures) or now, now)
+    logger.info(
+        "Drawing shapes over OSM's tracks as of %s", f"{tracks_as_of.astimezone(LOCAL_TIMEZONE):%Y-%m-%d %H:%M}"
     )
+    builder = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION, load_shape_hops(), tracks_as_of)
+    shapes = builder.build(sequences, SHAPE_ID_PREFIX)
 
     return Processed(days, feed, network.stops, shapes, _bkk_rows(archive, days, stop_rows(depot_stops)))
+
+
+def feed_start(days: list[ProcessedDay], stored_departures: Mapping[datetime.date, int]) -> datetime.datetime | None:
+    """When the first published trip of the feed starts: of the days just processed, and of those built earlier that
+    they don't replace. None while no day has one."""
+    departures = {day: [seconds] for day, seconds in stored_departures.items()}
+    for day in days:
+        departures[day.sheet.day] = [
+            trip.times[trip.published_part][0] for chain in day.chains for trip in chain.trips if trip.published
+        ]
+
+    return min(
+        (
+            datetime.datetime.combine(day, datetime.time(), LOCAL_TIMEZONE).astimezone(datetime.UTC)
+            + datetime.timedelta(seconds=min(seconds))
+            for day, seconds in departures.items()
+            if seconds
+        ),
+        default=None,
+    )
 
 
 def _bkk_rows(archive: GtfsArchive, days: list[ProcessedDay], depot_stop_rows: list[dict[str, str]]) -> BkkRows:

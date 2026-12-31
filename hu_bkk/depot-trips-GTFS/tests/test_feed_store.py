@@ -5,6 +5,7 @@ import pytest
 from alembic import command
 from sqlalchemy import Engine, select, text
 
+from depot_trips_gtfs.bkv.build import feed_start
 from depot_trips_gtfs.bkv.feed_store import (
     BkkRows,
     DatabaseChainSource,
@@ -105,6 +106,26 @@ def loaded(engine: Engine, *days: ProcessedDay, window_start: datetime.date = da
     store.load(days, FEED, STOPS, SHAPES, BKK, "2894.20261208", window_start, NOW)
 
     return store
+
+
+def test_each_days_first_departure_is_its_first_published_trips(postgres_engine: Engine) -> None:
+    first, second = datetime.date(2026, 12, 8), datetime.date(2026, 12, 9)
+    # The runs leave the gate at 3:42 and 3:30, and take passengers from two minutes later.
+    store = loaded(postgres_engine, pull_out(first), pull_out(second, start=3 * 3600 + 30 * 60))
+
+    assert store.first_departures(first) == {first: 3 * 3600 + 44 * 60, second: 3 * 3600 + 32 * 60}
+    assert store.first_departures(second) == {second: 3 * 3600 + 32 * 60}
+
+
+def test_the_feed_starts_with_its_first_published_trip() -> None:
+    first, second, third = (datetime.date(2026, 12, day) for day in (7, 8, 9))
+    stored = {first: 3 * 3600 + 20 * 60, second: 3 * 3600}
+
+    assert feed_start([pull_out(third)], stored) == datetime.datetime(2026, 12, 7, 2, 20, tzinfo=datetime.UTC)
+    # A day built again starts with its new trips.
+    assert feed_start([pull_out(first)], stored) == datetime.datetime(2026, 12, 7, 2, 44, tzinfo=datetime.UTC)
+    assert feed_start([pull_out(second)], {}) == datetime.datetime(2026, 12, 8, 2, 44, tzinfo=datetime.UTC)
+    assert feed_start([], {}) is None
 
 
 def test_identical_days_share_one_feed_service(postgres_engine: Engine) -> None:
