@@ -361,7 +361,7 @@ It holds four schemas:
 - `mail`: the FOI requests and the mail they received;
 - `public`: the error episodes.
 
-The `depot-trips-gtfs-db-backup` CronJob dumps it every night at 02:53 under `s3://$PRIVATE_BUCKET/$BACKUP_PREFIX`.
+The `depot-trips-gtfs-db-backup` CronJob dumps it every night at 01:53 under `s3://$PRIVATE_BUCKET/$BACKUP_PREFIX`.
 Each dump is the whole database as it is then. The database keeps only the feed's rolling window, so the dumps stay
 about the same size. They do matter, because past days can't be built again once BKK's feed drops them. To restore a
 dump:

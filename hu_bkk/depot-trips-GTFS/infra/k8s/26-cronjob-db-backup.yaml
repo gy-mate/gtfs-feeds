@@ -1,12 +1,13 @@
-# Every day at 02:53: a pg_dump of the app's database to S3. Restore with
-# `pg_restore --clean --if-exists -d <db>` (see the README).
+# Every day at 01:53: a pg_dump of the app's database to S3. Restore with
+# `pg_restore --clean --if-exists -d <db>` (see the README). Not between 02:00 and 03:00: the clock change skips that
+# hour in March, and the job with it, and repeats both in October.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: depot-trips-gtfs-db-backup
   namespace: depot-trips-gtfs
 spec:
-  schedule: "53 2 * * *"
+  schedule: "53 1 * * *"
   timeZone: Europe/Budapest
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
