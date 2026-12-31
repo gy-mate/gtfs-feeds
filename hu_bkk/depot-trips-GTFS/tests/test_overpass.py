@@ -126,7 +126,7 @@ def test_after_the_last_round_it_fails_naming_each_servers_reason(servers: Serve
 
     assert str(raised.value) == (
         "No Overpass server answered: first.example (HTTP 504), second.example (ReadTimeout), "
-        "keyed.example (it found nothing)"
+        "keyed.example (it found nothing)."
     )
     assert servers.asked == HOSTS * 3
     assert servers.waits == [30, 120]

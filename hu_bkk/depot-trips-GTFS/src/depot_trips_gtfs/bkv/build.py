@@ -34,6 +34,7 @@ from depot_trips_gtfs.database import BuiltDay, engine_from_environment, upgrade
 from depot_trips_gtfs.feed_checks import feed_errors
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, write_feed
 from depot_trips_gtfs.notify import utc_now
+from depot_trips_gtfs.outage import reading_bkk_schedule_feed
 from depot_trips_gtfs.paths import PathFinder, load_overrides
 from depot_trips_gtfs.shapes import Shape, ShapeBuilder
 from depot_trips_gtfs.storage import download_http, list_objects, local_copy
@@ -101,9 +102,12 @@ def build_and_upload(gtfs: str | None, sheets: str | None, out_dir: Path | None,
         downloads_dir = Path(downloads)
 
         # 1. Fetch.
-        gtfs_path = (
-            Path(gtfs) if gtfs else download_http(os.environ["BKK_GTFS_URL"], downloads_dir / "budapest_gtfs.zip")
-        )
+        if gtfs:
+            gtfs_path = Path(gtfs)
+        else:
+            with reading_bkk_schedule_feed():
+                gtfs_path = download_http(os.environ["BKK_GTFS_URL"], downloads_dir / "budapest_gtfs.zip")
+
         archive = GtfsArchive(gtfs_path)
         bkk_feed_version = _feed_version(archive)
 

@@ -1,13 +1,16 @@
 import asyncio
 import datetime
+import logging
+import time
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from google.transit import gtfs_realtime_pb2
 
+from depot_trips_gtfs.realtime import server
 from depot_trips_gtfs.realtime.predict import IndexChain, PassedStop
-from depot_trips_gtfs.realtime.server import FeedState, RealtimeConfig
+from depot_trips_gtfs.realtime.server import STALE_AFTER_SECONDS, FeedState, RealtimeConfig
 
 
 class Source:
@@ -94,8 +97,8 @@ def test_passed_stops_from_the_store_join_those_measured_here_whose_times_stand(
     assert store.recorded == [PassedStop(day, "RUN", 2, 300)]
 
 
-def refreshed(failing: set[str]) -> FeedState:
-    """A state refreshed once against feeds of which those named in `failing` answer HTTP 500."""
+def feeds(failing: set[str]) -> httpx.AsyncClient:
+    """Reads BKK's feeds, of which those named in `failing` answer HTTP 500."""
     empty_feed = gtfs_realtime_pb2.FeedMessage()
     empty_feed.header.gtfs_realtime_version = "2.0"
 
@@ -108,34 +111,146 @@ def refreshed(failing: set[str]) -> FeedState:
 
         return httpx.Response(200, content=empty_feed.SerializeToString())
 
+    return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+
+def state_with_futar() -> FeedState:
     config = RealtimeConfig(
-        "http://tu/",
-        "http://vp/",
+        "http://tu/?key=secret",
+        "http://vp/?key=secret",
         Source(),
         ("/feed",),
         "Europe/Budapest",
         futar_vehicles_url="http://futar/",
-        futar_key="k",
+        futar_key="secret",
     )
-    state = FeedState(config)
 
-    async def refresh() -> None:
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-            await state.refresh(client)
-
-    asyncio.run(refresh())
-
-    return state
+    return FeedState(config)
 
 
-@pytest.mark.parametrize("down", ["vp", "futar"])
-def test_one_position_source_down_doesnt_stop_the_refresh(down: str) -> None:
-    state = refreshed({down})
+class StopRefreshing(Exception):
+    """Ends refresh_forever after one round."""
+
+
+def refresh_once(state: FeedState, monkeypatch: pytest.MonkeyPatch, failing: set[str]) -> None:
+    async def stop(_: float) -> None:
+        raise StopRefreshing
+
+    with monkeypatch.context() as patched:
+        client = feeds(failing)
+        patched.setattr(server.httpx, "AsyncClient", lambda **_: client)
+        patched.setattr(server.asyncio, "sleep", stop)
+
+        with pytest.raises(StopRefreshing):
+            asyncio.run(state.refresh_forever())
+
+
+def errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+@pytest.mark.parametrize(("down", "feed"), [("vp", "VehiclePositions"), ("futar", "Futár")])
+def test_one_position_source_down_doesnt_stop_the_refresh(
+    down: str, feed: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = state_with_futar()
+
+    refresh_once(state, monkeypatch, {down})
 
     assert state.updated
-    assert state.sources_up == {"VehiclePositions": down != "vp", "Futár": down != "futar"}
+    assert state.problems == {feed: "HTTP 500"}
+    assert errors(caplog) == []
 
 
-def test_with_both_position_sources_down_the_refresh_fails() -> None:
-    with pytest.raises(RuntimeError, match="Neither VehiclePositions nor Futár"):
-        refreshed({"vp", "futar"})
+@pytest.mark.parametrize(
+    ("failing", "subject", "feeds_down"),
+    [
+        ({"tu"}, "No BKK TripUpdates", "TripUpdates (HTTP 500)"),
+        (
+            {"vp", "futar"},
+            "No BKK VehiclePositions & Futár",
+            "VehiclePositions (HTTP 500) and Futár (HTTP 500)",
+        ),
+        ({"tu", "futar"}, "No BKK TripUpdates & Futár", "TripUpdates (HTTP 500) and Futár (HTTP 500)"),
+        (
+            {"tu", "vp"},
+            "No BKK TripUpdates & VehiclePositions",
+            "TripUpdates (HTTP 500) and VehiclePositions (HTTP 500)",
+        ),
+        (
+            {"tu", "vp", "futar"},
+            "All BKK realtime feeds down",
+            "TripUpdates (HTTP 500), VehiclePositions (HTTP 500) and Futár (HTTP 500)",
+        ),
+    ],
+)
+def test_an_outage_that_takes_our_feed_offline_names_the_feeds_and_what_it_means(
+    failing: set[str],
+    subject: str,
+    feeds_down: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    state = state_with_futar()
+    state.updated = time.monotonic() - STALE_AFTER_SECONDS - 1
+    state.updated_at = datetime.datetime(2026, 12, 31, 9, 56, 1, tzinfo=ZoneInfo("Europe/Budapest"))
+
+    refresh_once(state, monkeypatch, failing)
+
+    [error] = errors(caplog)
+    back = "feed is" if len(failing) == 1 else "feeds are"
+    assert vars(error)["mail_subject"] == subject and len(subject) <= 40
+    assert error.getMessage() == (
+        f"BKK's {feeds_down} can't be read. Without them, the depot trips have no realtime updates: our TripUpdates "
+        f"were last made at 09:56:01, and answer HTTP 503 until BKK's {back} back."
+    )
+    assert error.exc_info is None
+    assert "secret" not in caplog.text
+
+
+def test_a_short_outage_is_only_logged(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    state = state_with_futar()
+    refresh_once(state, monkeypatch, set())
+
+    refresh_once(state, monkeypatch, {"tu"})
+
+    assert errors(caplog) == []
+    assert "TripUpdates can't be read (HTTP 500)" in caplog.text
+
+
+def test_an_app_started_during_an_outage_says_so_after_a_minute(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = state_with_futar()
+    refresh_once(state, monkeypatch, {"tu"})
+    assert errors(caplog) == []
+
+    state.started -= STALE_AFTER_SECONDS + 1
+    refresh_once(state, monkeypatch, {"tu"})
+
+    [error] = errors(caplog)
+    assert f"haven't been made since the app started at {state.started_at:%H:%M:%S}" in error.getMessage()
+
+
+def test_an_outage_is_one_error_whichever_feeds_go_down_during_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = state_with_futar()
+    state.started -= STALE_AFTER_SECONDS + 1
+
+    refresh_once(state, monkeypatch, {"tu"})
+    refresh_once(state, monkeypatch, {"vp", "futar"})
+
+    assert len({vars(error)["error_kind"] for error in errors(caplog)}) == 1
+
+
+def test_an_unexpected_error_keeps_its_traceback(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = state_with_futar()
+    monkeypatch.setattr(server, "read_operator_feeds", lambda *_: 1 / 0)
+
+    refresh_once(state, monkeypatch, set())
+
+    [error] = errors(caplog)
+    assert error.exc_info and error.exc_info[0] is ZeroDivisionError

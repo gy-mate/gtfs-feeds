@@ -179,7 +179,9 @@ def test_every_subject_in_the_code_fits_in_a_reply_too() -> None:
         re.sub(r"\{\w+\}", "99", subject)
         for path in SOURCES.rglob("*.py")
         for subject in re.findall(r'"mail_subject": f?"([^"]+)"', path.read_text(encoding="utf-8"))
+        # The outages' own tests check theirs.
+        if "{outage." not in subject
     ]
 
-    assert len(subjects) == 9
+    assert len(subjects) >= 9
     assert [subject for subject in subjects if len(f"Re: {subject}") > 40] == []

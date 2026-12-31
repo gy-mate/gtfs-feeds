@@ -110,4 +110,4 @@ def test_a_futar_error_names_no_key() -> None:
     with pytest.raises(FutarError) as raised:
         asyncio.run(fetch())
 
-    assert str(raised.value) == "HTTP 500 from Futár"
+    assert str(raised.value) == "HTTP 500"

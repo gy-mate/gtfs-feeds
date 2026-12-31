@@ -9,6 +9,8 @@ import urllib.parse
 
 import httpx
 
+from depot_trips_gtfs.outage import FeedDownError
+
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
@@ -25,8 +27,12 @@ MOST_BEHIND = datetime.timedelta(days=1)
 SMALL_QUERY = "relation(37244);out ids;"
 
 
-class OverpassError(Exception):
+class OverpassError(FeedDownError):
     """No Overpass server answered. Names the servers by their hosts only: an address may hold an API key."""
+
+    def __init__(self, reasons: dict[str, str]) -> None:
+        named = ", ".join(f"{host} ({reason})" for host, reason in reasons.items())
+        super().__init__("No Overpass server", f"No Overpass server answered: {named}.")
 
 
 class _UnusableAnswerError(Exception):
@@ -64,9 +70,7 @@ def ask(statements: str, as_of: datetime.datetime | None = None) -> list[dict]:
             logger.warning("No Overpass server answered; asking them again in %d s", wait_seconds)
             time.sleep(wait_seconds)
 
-    raise OverpassError(
-        "No Overpass server answered: " + ", ".join(f"{host} ({reason})" for host, reason in reasons.items())
-    )
+    raise OverpassError(reasons)
 
 
 def use_key() -> None:

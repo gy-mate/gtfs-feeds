@@ -39,6 +39,7 @@ from depot_trips_gtfs.database import (
 )
 from depot_trips_gtfs.gtfs import GtfsArchive, parse_date
 from depot_trips_gtfs.notify import utc_now
+from depot_trips_gtfs.outage import reading_bkk_schedule_feed
 
 logger = logging.getLogger(__name__)
 
@@ -673,7 +674,9 @@ def current_coverage(gtfs: Path | None) -> tuple[datetime.date, datetime.date]:
     if gtfs is not None:
         return GtfsArchive(gtfs).coverage()
 
-    feed_info = storage.read_zip_member_http(os.environ["BKK_GTFS_URL"], "feed_info.txt").decode("utf-8-sig")
+    with reading_bkk_schedule_feed():
+        feed_info = storage.read_zip_member_http(os.environ["BKK_GTFS_URL"], "feed_info.txt").decode("utf-8-sig")
+
     row = next(csv.DictReader(io.StringIO(feed_info)))
 
     return parse_date(row["feed_start_date"]), parse_date(row["feed_end_date"])

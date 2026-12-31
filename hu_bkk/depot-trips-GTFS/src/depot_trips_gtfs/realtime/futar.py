@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from depot_trips_gtfs.outage import problem_of
 from depot_trips_gtfs.realtime.predict import OperatorVehicle
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ type Tile = tuple[float, float, float, float]
 
 
 class FutarError(Exception):
-    """Futár couldn't be read this time."""
+    """Futár couldn't be read this time; the message only says why, e.g. "HTTP 500"."""
 
 
 class FutarRateLimited(FutarError):
@@ -101,19 +102,19 @@ class FutarVehicles:
                 },
             )
         except httpx.HTTPError as error:
-            # The URL carries the key: name only its path.
-            raise FutarError(f"{type(error).__name__} reading Futár") from None
+            # The URL carries the key, so the original error is left out.
+            raise FutarError(problem_of(error)) from None
 
         if response.status_code == 429:
-            raise FutarRateLimited("HTTP 429 from Futár")
+            raise FutarRateLimited("HTTP 429")
         if response.status_code >= 400 and _status(response) != "LIMIT_EXCEEDED":
-            raise FutarError(f"HTTP {response.status_code} from Futár")
+            raise FutarError(f"HTTP {response.status_code}")
 
         status = _status(response)
         if status == "LIMIT_EXCEEDED":
             return None
         if status != "OK":
-            raise FutarError(f"Futár answered {status}")
+            raise FutarError(f"status {status}")
 
         return response.json()["data"]["list"]
 

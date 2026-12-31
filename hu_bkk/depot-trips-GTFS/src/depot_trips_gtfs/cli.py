@@ -5,7 +5,16 @@ import asyncio
 import logging
 from pathlib import Path
 
+from depot_trips_gtfs.outage import FeedDownError
+
 logger = logging.getLogger("depot_trips_gtfs.cli")
+
+# For each hourly command: its name in a mail's subject, and what it means that a feed being down stopped it.
+STOPPED_COMMANDS = {
+    "build": ("build", "The build stopped before storing anything: the published zip stays as it is."),
+    "foi": ("FOI", "Received replies are handled, but a request to BKV that is due isn't sent for now."),
+}
+TRIES_AGAIN = "The next hourly run tries again."
 
 
 def main() -> None:
@@ -84,15 +93,33 @@ def main() -> None:
         _run(arguments)
     except BaseException as error:
         exited_cleanly = isinstance(error, SystemExit) and not error.code
-        if not exited_cleanly and not isinstance(error, KeyboardInterrupt):
+        if isinstance(error, FeedDownError):
+            _log_stopped_by(error, arguments.command)
+        elif not exited_cleanly and not isinstance(error, KeyboardInterrupt):
             subject = failure_subject(arguments.command, error)
             logger.exception("%s failed", arguments.command, extra={"mail_subject": subject})
         if error_mail is not None:
             error_mail.finish(succeeded=exited_cleanly)
+        if isinstance(error, FeedDownError):
+            raise SystemExit(1) from None
+
         raise
 
     if error_mail is not None:
         error_mail.finish(succeeded=True)
+
+
+def _log_stopped_by(outage: FeedDownError, command: str) -> None:
+    """Log that a feed being down stopped a command, and what that means, without a traceback."""
+    name, meaning = command, ""
+    if command in STOPPED_COMMANDS:
+        name, meaning = STOPPED_COMMANDS[command]
+        meaning = f" {meaning} {TRIES_AGAIN}"
+    logger.error(
+        "%s",
+        f"{outage}{meaning}",
+        extra={"error_kind": f"{command} | {outage.subject}", "mail_subject": f"{outage.subject}: {name} stopped"},
+    )
 
 
 def _run(arguments: argparse.Namespace) -> None:

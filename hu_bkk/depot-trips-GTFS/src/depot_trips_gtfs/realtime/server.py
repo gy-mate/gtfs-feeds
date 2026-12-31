@@ -18,6 +18,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
+from depot_trips_gtfs.outage import FeedDownError, problem_of
 from depot_trips_gtfs.realtime.futar import FutarError, FutarVehicles
 from depot_trips_gtfs.realtime.predict import IndexChain, OperatorVehicle, PassedStop, Predictor, read_operator_feeds
 
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 STALE_AFTER_SECONDS = 60
 CACHE_CONTROL = "public, max-age=5"
+# What new TripUpdates are made from: TripUpdates, and either of the other two.
+OPERATOR_FEEDS = ("TripUpdates", "VehiclePositions", "Futár")
 
 
 class ChainSource(Protocol):
@@ -63,6 +66,20 @@ class RealtimeConfig:
     futar_key: str | None = None
 
 
+class OperatorFeedsDownError(FeedDownError):
+    """TripUpdates, or every source of vehicle positions, can't be read, so no new TripUpdates can be made."""
+
+    def __init__(self, problems: dict[str, str]) -> None:
+        """problems: why each of the operator's feeds that is down can't be read."""
+        subject = (
+            "All BKK realtime feeds down" if len(problems) == len(OPERATOR_FEEDS) else f"No BKK {' & '.join(problems)}"
+        )
+        named = [f"{feed} ({problem})" for feed, problem in problems.items()]
+        listed = " and ".join(filter(None, (", ".join(named[:-1]), named[-1])))
+        super().__init__(subject, f"BKK's {listed} can't be read.")
+        self.problems = problems
+
+
 class FeedState:
     def __init__(self, config: RealtimeConfig) -> None:
         self.config = config
@@ -72,8 +89,8 @@ class FeedState:
             if config.futar_vehicles_url and config.futar_key
             else None
         )
-        # Which position sources could be read last time, so a source going down or coming back is logged once.
-        self.sources_up = {"VehiclePositions": True, "Futár": True}
+        # Why each of the operator's feeds couldn't be read last time, while it can't be.
+        self.problems: dict[str, str] = {}
         # The chains' version and the service day they were loaded around.
         self.index_version: tuple[str, datetime.date] | None = None
         self.index_checked = 0.0
@@ -82,6 +99,9 @@ class FeedState:
         self.feed = b""
         self.feed_text = ""
         self.updated = 0.0
+        self.updated_at: datetime.datetime | None = None
+        self.started = time.monotonic()
+        self.started_at = self._now()
 
     async def refresh_forever(self) -> None:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -89,6 +109,8 @@ class FeedState:
                 started = time.monotonic()
                 try:
                     await self.refresh(client)
+                except OperatorFeedsDownError as outage:
+                    self._report(outage)
                 except Exception:
                     logger.exception(
                         "Refreshing the TripUpdates failed; serving the previous ones",
@@ -101,13 +123,16 @@ class FeedState:
             await asyncio.to_thread(self._reload_index_if_changed)
 
         trip_updates, vehicle_positions, futar_vehicles = await asyncio.gather(
-            client.get(self.config.trip_updates_url), self._vehicle_positions(client), self._futar_vehicles(client)
+            self._gtfs_realtime(client, "TripUpdates", self.config.trip_updates_url),
+            self._gtfs_realtime(client, "VehiclePositions", self.config.vehicle_positions_url),
+            self._futar_vehicles(client),
         )
-        trip_updates.raise_for_status()
-        if vehicle_positions is None and futar_vehicles is None:
-            raise RuntimeError("Neither VehiclePositions nor Futár could be read: no vehicle can be placed")
+        if trip_updates is None or (vehicle_positions is None and futar_vehicles is None):
+            raise OperatorFeedsDownError(
+                {feed: self.problems[feed] for feed in OPERATOR_FEEDS if feed in self.problems}
+            )
 
-        operator = read_operator_feeds(trip_updates.content, vehicle_positions, futar_vehicles or ())
+        operator = read_operator_feeds(trip_updates, vehicle_positions, futar_vehicles or ())
         assert self.predictor is not None
         refresh = self.predictor.trip_updates(operator, int(time.time()), self.passed)
         for stop in refresh.newly_passed:
@@ -117,18 +142,41 @@ class FeedState:
         self.feed = refresh.message.SerializeToString()
         self.feed_text = text_format.MessageToString(refresh.message, as_utf8=True)
         self.updated = time.monotonic()
+        self.updated_at = self._now()
 
-    async def _vehicle_positions(self, client: httpx.AsyncClient) -> bytes | None:
-        """GTFS-RT's VehiclePositions, or None while they can't be read."""
+    def _report(self, outage: OperatorFeedsDownError) -> None:
+        """An error once the TripUpdates served are stale, which takes them offline (/healthz). A shorter outage is only
+        logged, by _feed_state. One outage is one error, whichever feeds it takes with it."""
+        if time.monotonic() - (self.updated or self.started) <= STALE_AFTER_SECONDS:
+            return
+
+        last_made = (
+            f"were last made at {self.updated_at:%H:%M:%S}"
+            if self.updated_at is not None
+            else f"haven't been made since the app started at {self.started_at:%H:%M:%S}"
+        )
+        back = "feed is" if len(outage.problems) == 1 else "feeds are"
+        logger.error(
+            "%s",
+            f"{outage} Without them, the depot trips have no realtime updates: our TripUpdates {last_made}, and answer "
+            f"HTTP 503 until BKK's {back} back.",
+            extra={"error_kind": "realtime | BKK's feeds are down", "mail_subject": outage.subject},
+        )
+
+    def _now(self) -> datetime.datetime:
+        return datetime.datetime.now(ZoneInfo(self.config.timezone))
+
+    async def _gtfs_realtime(self, client: httpx.AsyncClient, feed: str, url: str) -> bytes | None:
+        """One of the operator's GTFS-RT feeds, or None while it can't be read."""
         try:
-            response = await client.get(self.config.vehicle_positions_url)
+            response = await client.get(url)
             response.raise_for_status()
         except httpx.HTTPError as error:
-            self._source_state("VehiclePositions", f"{type(error).__name__}")
+            self._feed_state(feed, problem_of(error))
 
             return None
 
-        self._source_state("VehiclePositions", None)
+        self._feed_state(feed, None)
 
         return response.content
 
@@ -140,23 +188,25 @@ class FeedState:
         try:
             vehicles = await self.futar.fetch(client, time.monotonic())
         except FutarError as error:
-            self._source_state("Futár", str(error))
+            self._feed_state("Futár", str(error))
 
             return None
 
-        self._source_state("Futár", None)
+        self._feed_state("Futár", None)
 
         return vehicles
 
-    def _source_state(self, source: str, problem: str | None) -> None:
-        """Logs a position source going down or coming back, once each time."""
-        up = problem is None
-        if up != self.sources_up[source]:
-            if up:
-                logger.info("%s can be read again", source)
-            else:
-                logger.warning("%s can't be read (%s); placing vehicles without it", source, problem)
-        self.sources_up[source] = up
+    def _feed_state(self, feed: str, problem: str | None) -> None:
+        """Keeps why a feed can't be read, and logs it going down or coming back, once each time."""
+        if problem is None:
+            if self.problems.pop(feed, None) is not None:
+                logger.info("%s can be read again", feed)
+
+            return
+
+        if feed not in self.problems:
+            logger.warning("%s can't be read (%s)", feed, problem)
+        self.problems[feed] = problem
 
     def _keep_passed_stops(self, newly_passed: list[PassedStop]) -> None:
         """Writes the newly passed stops to the store; while it can't be written, they stay in memory only."""
