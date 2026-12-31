@@ -182,8 +182,7 @@
     - "F00156" # Városmajor
     - "F00411" # Szent János Kórház
     - "F00161" # Nagyajtai utca
-    - "F00165" # Budagyöngye
-    - "F00432" # Akadémia
+    - "008003" # Budagyöngye (the depot runs' platform)
     - "009640" # Szépilona kocsiszín
 
 # P05 (option B): Kelenföld kocsiszín → Hűvösvölgy
@@ -241,8 +240,7 @@
     - "F00156" # Városmajor
     - "F00411" # Szent János Kórház
     - "F00161" # Nagyajtai utca
-    - "F00165" # Budagyöngye
-    - "F00432" # Akadémia
+    - "008003" # Budagyöngye (the depot runs' platform)
     - "009640" # Szépilona kocsiszín
 
 # P07 (your path): Kápolna utca → Hungária kocsiszín, starting at the F01647 platform as you wrote.
@@ -468,8 +466,7 @@
   to: "008802"
   stops:
     - "009640" # Szépilona kocsiszín
-    - "F00430" # Akadémia
-    - "F00167" # Budagyöngye
+    - "008731" # Budagyöngye (the depot runs' platform)
     - "F00163" # Nagyajtai utca
     - "F00409" # Szent János Kórház
     - "F00157" # Városmajor
@@ -1179,7 +1176,7 @@
 
 # December P08: Móricz Zsigmond körtér M → Hungária kocsiszín, over Petőfi híd, then along Mester utca into Haller
 # utca as P17 does (all 19 trams in the December audit, S2), via Nagyvárad tér, Golgota tér, Orczy tér and
-# Salgótarjáni utca.
+# Salgótarjáni utca. Straight on at Orczy tér, without Magdolna utca: all 47 trams recorded on 10–15 Dec ran so.
 - from: "003005"
   to: "003114"
   stops:
@@ -1195,8 +1192,6 @@
     - "F01237" # Elnök utca
     - "F01229" # Golgota tér
     - "F01220" # Orczy tér
-    - "F01215" # Magdolna utca
-    - "F01214" # Magdolna utca
     - "F01281" # Salgótarjáni utca, temető
     - "F01279" # Asztalos Sándor út
     - "009644" # Hungária kocsiszín (kapu)
