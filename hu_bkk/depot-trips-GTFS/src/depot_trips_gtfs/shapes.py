@@ -77,6 +77,9 @@ LEFT_TRACK_FACTOR = 3
 ON_TRACK_METRES = 1
 OTHER_TRACK_METRES = 10
 OFF_TRACK_COST = 10
+# A shape leaves the track for a stop beside it at a right angle. One whose next point is more than this many times
+# the stop's distance from the track away cuts across instead.
+CUTTING_ACROSS_FACTOR = 2
 
 # The two ends of a route in the graph of turns.
 START, END = "start", "end"
@@ -134,11 +137,13 @@ class ShapeBuilder:
                 sources["chosen tracks"] += 1
             elif template is not None and template[0] in feed_shapes:
                 shape_id, start, end = template
-                pieces[hop] = _slice(feed_shapes[shape_id], start, end)
+                pieces[hop] = self._with_stops_beside_track(_slice(feed_shapes[shape_id], start, end))
                 sources["feed"] += 1
             else:
-                pieces[hop] = self._osm_piece(*hop)
-                sources["straight line" if len(pieces[hop]) == 2 else "OSM"] += 1
+                start, end = self._location(hop[0]), self._location(hop[1])
+                route = self._track_route(start, end)
+                pieces[hop] = _through(start, route, end)
+                sources["OSM" if route else "straight line"] += 1
 
         logger.info("Shape hops: %s", ", ".join(f"{count} from {source}" for source, count in sources.items()))
 
@@ -170,38 +175,60 @@ class ShapeBuilder:
 
         return templates
 
-    def _osm_piece(self, from_id: str, to_id: str) -> list[tuple[float, float]]:
-        start, end = self.stops[from_id], self.stops[to_id]
+    def _location(self, stop_id: str) -> tuple[float, float]:
+        stop = self.stops[stop_id]
 
-        return [
-            (start.lat, start.lon),
-            *self._track_route((start.lat, start.lon), (end.lat, end.lon)),
-            (end.lat, end.lon),
-        ]
+        return stop.lat, stop.lon
 
     def _hinted_piece(self, from_id: str, to_id: str, anchors: tuple[Anchor, ...]) -> list[tuple[float, float]]:
         """From one stop to the other through each anchor in turn. A way is run from whichever of its ends is nearer
         the point before it; the gaps between anchors are bridged over the tracks."""
-        start, end = self.stops[from_id], self.stops[to_id]
-        piece = [(start.lat, start.lon)]
-        for anchor in (*anchors, ((end.lat, end.lon),)):
+        start, end = self._location(from_id), self._location(to_id)
+        route: list[tuple[float, float]] = []
+        reached = start
+        for anchor in anchors:
             points = list(anchor)
-            if metres_between(*piece[-1], *points[-1]) < metres_between(*piece[-1], *points[0]):
+            if metres_between(*reached, *points[-1]) < metres_between(*reached, *points[0]):
                 points.reverse()
 
-            for point in (*self._track_route(piece[-1], points[0]), *points):
-                if metres_between(*piece[-1], *point) >= JOINT_SPACING_METRES:
-                    piece.append(point)
+            route += [*self._track_route(reached, points[0]), *points]
+            reached = points[-1]
 
-        if len(piece) == 1:
-            piece.append((end.lat, end.lon))
+        return _through(start, [*route, *self._track_route(reached, end)], end)
+
+    def _with_stops_beside_track(self, piece: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        """The operator's shapes run along the track to a stop's place on it, then out to the stop and back. Where a
+        shape starts or ends, it may lack that place, and cut across from the stop to the next bend: there the tracks
+        lead to it."""
+        start, end = piece[0], piece[-1]
+        # The operator's shape may repeat the stop's own point.
+        after_start = next((i for i, point in enumerate(piece) if not _coincide(start, point)), None)
+        if after_start is not None and self._cuts_across(start, piece[after_start]):
+            next_point = piece[after_start]
+            piece = [*_through(start, self._track_route(start, next_point), next_point), *piece[after_start + 1 :]]
+
+        before_end = next((i for i in reversed(range(len(piece))) if not _coincide(end, piece[i])), None)
+        if before_end is not None and self._cuts_across(end, piece[before_end]):
+            last_point = piece[before_end]
+            piece = [*piece[:before_end], *_through(last_point, self._track_route(last_point, end), end)]
 
         return piece
 
+    def _cuts_across(self, stop: tuple[float, float], next_point: tuple[float, float]) -> bool:
+        """Whether a stop beside the track is joined to a point of it that isn't the nearest one."""
+        turns = self._track_turns()
+        if turns.number_of_nodes() == 0:
+            return False
+
+        metres_off = min(_place_on(stop, *stretch)[1] for stretch in self._osm_stretches.around(stop))
+
+        return metres_off > ON_TRACK_METRES and metres_between(*stop, *next_point) > metres_off * CUTTING_ACROSS_FACTOR
+
     def _track_route(self, start: tuple[float, float], end: tuple[float, float]) -> list[tuple[float, float]]:
-        """The track points between two points along the shortest way a tram can go over OSM's tram tracks. It turns
-        back over a switch only where it can't get there otherwise. None where the tracks can't be read, don't connect
-        the points, or only by a detour too long to be right."""
+        """The track points between two points along the shortest way a tram can go over OSM's tram tracks, from the
+        place on the track beside the one to the place beside the other. It turns back over a switch only where it
+        can't get there otherwise. Empty where the tracks can't be read, don't connect the points, or only by a detour
+        too long to be right."""
         turns = self._track_turns()
         if turns.number_of_nodes() == 0:
             return []
@@ -223,23 +250,29 @@ class ShapeBuilder:
 
     def _link_ends(self, turns: networkx.DiGraph, start: tuple[float, float], end: tuple[float, float]) -> None:
         """Link START and END to the stretches of track the two points are beside. A tram sets off either way, so it
-        can turn back at an anchor, where two routes meet."""
+        can turn back at an anchor, where two routes meet. Each link's places are where the points lie on the track."""
         from_stretches = _beside(turns, self._osm_stretches, start)
         to_stretches = _beside(turns, self._osm_stretches, end)
+        links = []
         for beside in from_stretches:
-            for following in list(turns.successors(beside.stretch)):
-                turns.add_edge(START, following, metres=beside.cost + beside.metres_ahead)
+            for following, turn in turns[beside.stretch].items():
+                links.append((following, beside.cost + beside.metres_ahead, turn["turning_back"], (beside.place,)))
+        # Two stretches may lead to the same one: the last link added stays, so the cheapest goes last.
+        for following, metres, turning_back, places in sorted(links, key=lambda link: link[1], reverse=True):
+            turns.add_edge(START, following, metres=metres, turning_back=turning_back, places=places)
+
         for beside in to_stretches:
-            turns.add_edge(beside.stretch, END, metres=beside.cost + beside.metres_behind)
+            turns.add_edge(beside.stretch, END, metres=beside.cost + beside.metres_behind, places=(beside.place,))
 
         # Along one stretch, no track point lies between the two.
         between = [
-            first.cost + last.cost + last.metres_behind - first.metres_behind
+            (first.cost + last.cost + last.metres_behind - first.metres_behind, (first.place, last.place))
             for first, last in itertools.product(from_stretches, to_stretches)
             if first.stretch == last.stretch and first.metres_behind <= last.metres_behind
         ]
         if between:
-            turns.add_edge(START, END, metres=min(between))
+            metres, places = min(between)
+            turns.add_edge(START, END, metres=metres, places=places)
 
     def _track_turns(self) -> networkx.DiGraph:
         """Which stretch of track a tram can go on to from which: each is a pair of neighbouring points, once in
@@ -354,6 +387,25 @@ def track_graph(ways: Iterable[tuple[str, str]]) -> networkx.Graph:
     return graph
 
 
+def _through(
+    start: tuple[float, float], route: Iterable[tuple[float, float]], end: tuple[float, float]
+) -> list[tuple[float, float]]:
+    """From start along the route to end, leaving out points that all but coincide with the one before."""
+    piece = [start]
+    for point in route:
+        if not _coincide(piece[-1], point):
+            piece.append(point)
+
+    if len(piece) > 1 and _coincide(piece[-1], end):
+        piece.pop()
+
+    return [*piece, end]
+
+
+def _coincide(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    return metres_between(*a, *b) < JOINT_SPACING_METRES
+
+
 def _slice(points: list[ShapePoint], start: float, end: float) -> list[tuple[float, float]]:
     """The stretch of a shape between two distances: its own points as they are, between two cut points."""
     first, last = _point_at(points, start), _point_at(points, end)
@@ -411,7 +463,8 @@ def _joined(shape_id: str, sequence: tuple[str, ...], pieces: dict, stops: dict[
 
 
 def _shortest_route(turns: networkx.DiGraph, turning_back: bool) -> list[tuple[float, float]] | None:
-    """The track points from START to END, turning back over switches or not; None where there is no way."""
+    """The track points from START to END, their places on the track included, turning back over switches or not; None
+    where there is no way."""
 
     def metres(_from: object, _to: object, link: dict) -> float | None:
         if not link.get("turning_back"):
@@ -420,11 +473,19 @@ def _shortest_route(turns: networkx.DiGraph, turning_back: bool) -> list[tuple[f
         return link["metres"] + TURNING_BACK_METRES if turning_back else None
 
     try:
-        stretches = networkx.shortest_path(turns, START, END, weight=metres)[1:-1]
+        path = networkx.shortest_path(turns, START, END, weight=metres)
     except networkx.NetworkXNoPath, networkx.NodeNotFound:
         return None
 
-    return [stretch_start for stretch_start, _ in stretches]
+    stretches = path[1:-1]
+    if not stretches:
+        return list(turns.edges[START, END]["places"])
+
+    return [
+        *turns.edges[START, stretches[0]]["places"],
+        *(stretch_start for stretch_start, _ in stretches),
+        *turns.edges[stretches[-1], END]["places"],
+    ]
 
 
 class _StretchIndex:
@@ -477,8 +538,7 @@ def _on_left_track(a: tuple[float, float], b: tuple[float, float], stretches: _S
         if not nearest <= metres_off <= farthest:
             continue
 
-        beside = (c[0] + (d[0] - c[0]) * share, c[1] + (d[1] - c[1]) * share)
-        if _is_left_of(beside, a, b):
+        if _is_left_of(_along(c, d, share), a, b):
             return False
 
         on_right = True
@@ -488,10 +548,11 @@ def _on_left_track(a: tuple[float, float], b: tuple[float, float], stretches: _S
 
 @dataclass(frozen=True)
 class _Beside:
-    """A stretch of track a point is beside: the metres along it before and after the point's place on it, as the
-    turns count them, and the cost of the point being off it."""
+    """A stretch of track a point is beside: the point's place on it, the metres along it before and after that place,
+    as the turns count them, and the cost of the point being off it."""
 
     stretch: Stretch
+    place: tuple[float, float]
     cost: float
     metres_behind: float
     metres_ahead: float
@@ -505,8 +566,8 @@ def _beside(turns: networkx.DiGraph, stretches: _StretchIndex, point: tuple[floa
         for stretch in ((a, b), (b, a)):
             share, metres_off = _place_on(point, *stretch)
             metres = turns.nodes[stretch]["metres"]
-            cost = metres_off * OFF_TRACK_COST
-            found.append((metres_off, _Beside(stretch, cost, metres * share, metres * (1 - share))))
+            place, cost = _along(*stretch, share), metres_off * OFF_TRACK_COST
+            found.append((metres_off, _Beside(stretch, place, cost, metres * share, metres * (1 - share))))
 
     nearest = min(metres_off for metres_off, _ in found)
     farthest = nearest + (OTHER_TRACK_METRES if nearest > ON_TRACK_METRES else ON_TRACK_METRES)
@@ -521,7 +582,12 @@ def _place_on(point: tuple[float, float], a: tuple[float, float], b: tuple[float
     along = ((point[1] - a[1]) * scale * east + (point[0] - a[0]) * north) / (east**2 + north**2)
     share = min(max(along, 0.0), 1.0)
 
-    return share, metres_between(*point, a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share)
+    return share, metres_between(*point, *_along(a, b, share))
+
+
+def _along(a: tuple[float, float], b: tuple[float, float], share: float) -> tuple[float, float]:
+    """The point this share of the way from a to b."""
+    return a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share
 
 
 def _turn_degrees(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> float:

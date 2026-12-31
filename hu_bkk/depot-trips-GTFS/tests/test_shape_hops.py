@@ -98,6 +98,43 @@ def test_a_track_route_stops_at_a_stop_short_of_the_nearest_track_node(tmp_path:
     assert points[-2:] == [(47.0, 19.003), (47.0, 19.0037)]
 
 
+def test_a_stop_beside_the_track_is_joined_at_a_right_angle_from_both_sides(tmp_path: Path) -> None:
+    builder = _builder(tmp_path, {})
+    builder.stops = {**STOPS, "M": Stop("M", "Beside", 46.99995, 19.0005)}
+    builder._osm_tracks = _graph([(47.0, 19.0), (47.0, 19.004)])
+    beside = (pytest.approx(47.0), pytest.approx(19.0005))
+
+    assert _points(builder, ("A", "M", "B")) == [(47.0, 19.0), beside, (46.99995, 19.0005), beside, (47.0, 19.004)]
+
+
+def test_the_operators_shape_starting_at_a_stop_off_the_track_is_led_along_it(tmp_path: Path) -> None:
+    # The feed's shape goes straight from A to B, 6 m apart from the track at both ends.
+    builder = _builder(tmp_path, {})
+    builder._osm_tracks = _graph([(47.00005, 18.999), (47.00005, 19.005)])
+
+    assert _points(builder) == [
+        (47.0, 19.0),
+        (pytest.approx(47.00005), pytest.approx(19.0)),
+        (pytest.approx(47.00005), pytest.approx(19.004)),
+        (47.0, 19.004),
+    ]
+
+
+def test_a_shape_repeating_its_stops_point_is_led_along_the_track_too(tmp_path: Path) -> None:
+    builder = _builder(tmp_path, {})
+    builder._osm_tracks = _graph([(47.00005, 18.999), (47.00005, 19.005)])
+    start, end = (47.0, 19.0), (47.0, 19.004)
+
+    piece = builder._with_stops_beside_track([start, start, end])
+
+    assert piece == [
+        start,
+        (pytest.approx(47.00005), pytest.approx(19.0)),
+        (pytest.approx(47.00005), pytest.approx(19.004)),
+        end,
+    ]
+
+
 def test_a_track_route_turns_back_at_a_switch_where_there_is_no_other_way(tmp_path: Path) -> None:
     builder = _builder(tmp_path, {})
     builder._osm_tracks = _tracks([SWITCH, SIDING_END])
