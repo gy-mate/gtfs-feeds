@@ -341,6 +341,153 @@
     - "F01531" # Balkán utca
     - "F01491" # Ecseri út M
 
+# Száva kocsiszín's pull-outs to lines 3, 37, 62 and 69: from Mészáros Lőrinc utca round the curve to 008377, where
+# line 3's own trips start, without F01452 on the straight track: 38 of the 39 trams recorded there early on 11–15
+# December never came near it (page B03).
+- from: "003113"
+  to: "002114"
+  stops:
+    - "044127" # Száva kocsiszín
+    - "F01461" # Határ út M
+    - "F01458" # Mészáros Lőrinc utca
+    - "008377" # Nagykőrösi út / Határ út
+    - "F01366" # Epreserdő utca
+    - "F01526" # Csengettyű utca
+    - "F01485" # Közterületfenntartó Zrt.
+    - "F01495" # Ecseri út M
+    - "F01532" # Balkán utca
+    - "F01538" # Fertő utca / Bihari utca
+    - "F01576" # Kocsis Sándor Sportközpont
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "F01646" # Kőbánya alsó vasútállomás
+    - "F01650" # Szent László tér
+    - "F01826" # Szent László Gimnázium
+    - "F01624" # Élessarok
+    - "047905" # Kincsem lakópark
+    - "F01863" # Fehér úti ipari park
+    - "008382" # Örs vezér tere M+H
+    - "F01757" # Örs vezér tere M+H
+    - "F02969" # Tihamér utca
+    - "F02753" # Pongrátz Gergely tér
+    - "F02972" # Jeszenák János utca
+    - "F02797" # Egressy tér
+    - "F02818" # Szugló utca / Nagy Lajos király útja
+    - "F02832" # Bosnyák tér
+
+- from: "003113"
+  to: "F02967"
+  stops:
+    - "044127" # Száva kocsiszín
+    - "F01461" # Határ út M
+    - "F01458" # Mészáros Lőrinc utca
+    - "008377" # Nagykőrösi út / Határ út
+    - "F01366" # Epreserdő utca
+    - "F01526" # Csengettyű utca
+    - "F01485" # Közterületfenntartó Zrt.
+    - "F01495" # Ecseri út M
+    - "F01532" # Balkán utca
+    - "F01538" # Fertő utca / Bihari utca
+    - "F01576" # Kocsis Sándor Sportközpont
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "F01646" # Kőbánya alsó vasútállomás
+    - "F01650" # Szent László tér
+    - "F01826" # Szent László Gimnázium
+    - "F01624" # Élessarok
+    - "047905" # Kincsem lakópark
+    - "F01863" # Fehér úti ipari park
+    - "008382" # Örs vezér tere M+H
+    - "F01757" # Örs vezér tere M+H
+    - "F02969" # Tihamér utca
+    - "F02753" # Pongrátz Gergely tér
+    - "F02972" # Jeszenák János utca
+    - "F02797" # Egressy tér
+    - "F02818" # Szugló utca / Nagy Lajos király útja
+    - "F02832" # Bosnyák tér
+    - "F02967" # Kerékgyártó utca
+
+- from: "003113"
+  to: "074933"
+  stops:
+    - "044127" # Száva kocsiszín
+    - "F01461" # Határ út M
+    - "F01458" # Mészáros Lőrinc utca
+    - "008377" # Nagykőrösi út / Határ út
+    - "F01366" # Epreserdő utca
+    - "F01526" # Csengettyű utca
+    - "F01485" # Közterületfenntartó Zrt.
+    - "F01495" # Ecseri út M
+    - "F01532" # Balkán utca
+    - "F01538" # Fertő utca / Bihari utca
+    - "F01576" # Kocsis Sándor Sportközpont
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "F01646" # Kőbánya alsó vasútállomás
+    - "F01650" # Szent László tér
+    - "F01826" # Szent László Gimnázium
+    - "F01624" # Élessarok
+    - "047905" # Kincsem lakópark
+    - "F01863" # Fehér úti ipari park
+    - "008382" # Örs vezér tere M+H
+    - "F01757" # Örs vezér tere M+H
+    - "F02969" # Tihamér utca
+    - "F02753" # Pongrátz Gergely tér
+    - "F02972" # Jeszenák János utca
+    - "F02797" # Egressy tér
+    - "F02818" # Szugló utca / Nagy Lajos király útja
+    - "F02832" # Bosnyák tér
+    - "F02967" # Kerékgyártó utca
+    - "F02869" # Nagy Lajos király útja / Czobor utca
+
+- from: "003113"
+  to: "044519"
+  stops:
+    - "044127" # Száva kocsiszín
+    - "F01461" # Határ út M
+    - "F01458" # Mészáros Lőrinc utca
+    - "008377" # Nagykőrösi út / Határ út
+    - "F01366" # Epreserdő utca
+    - "F01526" # Csengettyű utca
+    - "F01485" # Közterületfenntartó Zrt.
+    - "F01495" # Ecseri út M
+    - "F01532" # Balkán utca
+    - "F01538" # Fertő utca / Bihari utca
+    - "F01576" # Kocsis Sándor Sportközpont
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "F01646" # Kőbánya alsó vasútállomás
+    - "F01650" # Szent László tér
+    - "F01826" # Szent László Gimnázium
+    - "F01624" # Élessarok
+    - "F01619" # Sörgyár
+
+- from: "003113"
+  to: "003075"
+  stops:
+    - "044127" # Száva kocsiszín
+    - "F01461" # Határ út M
+    - "F01458" # Mészáros Lőrinc utca
+    - "008377" # Nagykőrösi út / Határ út
+    - "F01366" # Epreserdő utca
+    - "F01526" # Csengettyű utca
+    - "F01485" # Közterületfenntartó Zrt.
+    - "F01495" # Ecseri út M
+    - "F01532" # Balkán utca
+    - "F01538" # Fertő utca / Bihari utca
+    - "F01576" # Kocsis Sándor Sportközpont
+    - "F01574" # Kőbánya alsó vasútállomás (Mázsa tér)
+    - "F01646" # Kőbánya alsó vasútállomás
+    - "F01650" # Szent László tér
+    - "F01826" # Szent László Gimnázium
+    - "F01624" # Élessarok
+    - "F01619" # Sörgyár
+    - "F01618" # Jászberényi út / Maglódi út
+    - "F01674" # Gitár utca
+    - "F01830" # Kocka utca
+    - "F01676" # Kada utca / Maglódi út
+    - "F01835" # Bajcsy-Zsilinszky Kórház
+    - "F01707" # Venyige utca
+    - "F01712" # Sírkert út
+    - "F01596" # Új köztemető
+    - "F01866" # Új köztemető (Kozma utca)
+
 # P13, corrected after trams were seen running it on 2026-11-14 (page D01): Száva kocsiszín → Hidegkuti Nándor
 # Stadion, at Mester utca / Könyves Kálmán körút only past 008153.
 - from: "003113"
@@ -587,22 +734,21 @@
     - "F01279" # Asztalos Sándor út
     - "F01271" # Hidegkuti Nándor Stadion
 
-# Length review L02 (your path; 1,689 m): Baross kocsiszín → Hidegkuti Nándor Stadion, out of the depot along
-# https://www.openstreetmap.org/way/95194431 and https://www.openstreetmap.org/way/1223210959 to Orczy tér, past no
-# stop before it, so the path starts there; then up Magdolna utca and back along the siding.
+# Length review L02, corrected after trams were seen running it on 11 and 15 December (page B01; 1,689 m): Baross
+# kocsiszín → Hidegkuti Nándor Stadion, onto the siding past Magdolna utca as L03 above, so the path starts there. All
+# three trams matched to such a run stood by F01214.
 - from: "003111"
   to: "F01271"
   length: 1689
   stops:
-    - "F01220" # Orczy tér
-    - "F01215" # Magdolna utca
     - "F01214" # Magdolna utca
     - "F01281" # Salgótarjáni utca, temető
     - "F01279" # Asztalos Sándor út
     - "F01271" # Hidegkuti Nándor Stadion
 
-# Length review L04 (your path; 2,022 m): Baross kocsiszín → Keleti pályaudvar M, out of the depot the same way to
-# Orczy tér, then along Magdolna utca and Dologház utca.
+# Length review L04 (your path; 2,022 m): Baross kocsiszín → Keleti pályaudvar M, out of the depot along
+# https://www.openstreetmap.org/way/95194431 and https://www.openstreetmap.org/way/1223210959 to Orczy tér, past no
+# stop before it, so the path starts there; then along Magdolna utca and Dologház utca.
 - from: "003111"
   to: "002105"
   length: 2022
@@ -612,9 +758,10 @@
     - "F01310" # Dologház utca
     - "F01311" # Keleti pályaudvar M
 
-# Hidegkuti Nándor Stadion → Baross kocsiszín: along the siding past Magdolna utca into the depot. It starts where
-# its line 1 trip ends, 008262; the trams come south on line 1's tracks and turn west, never reaching F01274
-# (December audit, S6).
+# Hidegkuti Nándor Stadion → Baross kocsiszín: along the siding past Magdolna utca into the depot by its northwest
+# exit, so the path ends at F01184: none of the five trams recorded on 10–15 December came near 047875 (page B02). It
+# starts where its line 1 trip ends, 008262; the trams come south on line 1's tracks and turn west, never reaching
+# F01274 (December audit, S6).
 - from: "009610"
   to: "003111"
   stops:
@@ -622,7 +769,6 @@
     - "F01278" # Asztalos Sándor út
     - "F01280" # Salgótarjáni utca, temető
     - "F01184" # Magdolna utca
-    - "047875" # Orczy tér (Baross kocsiszín)
 
 # Hidegkuti Nándor Stadion → Magdolna utca: from where its line 1 trip ends, 008262, to F01184, where the trams stop
 # and turn back; none reach F01215 (December audit, S6 and S7).
@@ -682,7 +828,6 @@
     - "F01278" # Asztalos Sándor út
     - "F01280" # Salgótarjáni utca, temető
     - "F01184" # Magdolna utca
-    - "047875" # Orczy tér (Baross kocsiszín)
 
 # Line 19/41 pull-outs Szépilona kocsiszín → Bécsi út / Vörösvári út: at Széll Kálmán tér M, only F02477.
 - from: "003109"

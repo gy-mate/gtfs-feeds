@@ -60,7 +60,10 @@ ROLLING_PAST_DAYS = 30
 #     at the Erzsébet királyné útja underpass (straight-line hops review Q2).
 # 11: shapes over OSM's tram tracks no longer turn back over a switch where there is another way; the straight-line hops
 #     run along the tracks picked for them, and line 24's pull-ins to Száva kocsiszín down Mester utca, as recorded.
-BUILD_VERSION = 11
+# 12: shapes turn only on switches, keep to the right-hand track and join stops at a right angle; line 4/6 pull-ins run
+#     straight on at Orczy tér, Szépilona's runs end and start at Budagyöngye, Baross's use its northwest exit, and
+#     Száva's pull-outs pass 008377 without F01452.
+BUILD_VERSION = 12
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244
