@@ -28,9 +28,14 @@ HEADER = "# Pinned to an extract.\n\n"
 
 
 def _tracks(*more: list[tuple[float, float]]) -> networkx.Graph:
-    tracks = networkx.Graph()
     straight = [(47.0, 19.0), (47.0, 19.001), (47.0, 19.002), (47.0, 19.003), (47.0, 19.004)]
-    for line in (straight, [(47.0, 19.001), *LOOP, (47.0, 19.003)], *more):
+
+    return _graph(straight, [(47.0, 19.001), *LOOP, (47.0, 19.003)], *more)
+
+
+def _graph(*lines: list[tuple[float, float]]) -> networkx.Graph:
+    tracks = networkx.Graph()
+    for line in lines:
         for a, b in zip(line, line[1:], strict=False):
             tracks.add_edge(a, b, metres=metres_between(*a, *b))
 
@@ -120,6 +125,36 @@ def test_a_track_route_never_turns_onto_a_crossing_track(tmp_path: Path) -> None
     builder._osm_tracks = _tracks([(46.9991, 19.002), (47.0, 19.002), (47.0009, 19.002)])
 
     assert _points(builder, ("A", "X")) == [(47.0, 19.0), (47.0009, 19.002)]
+
+
+@pytest.mark.parametrize("crossing", [True, False])
+def test_tracks_meeting_at_a_flat_angle_are_changed_only_where_they_dont_cross(tmp_path: Path, crossing: bool) -> None:
+    builder = _builder(tmp_path, {})
+    flat_track = [(46.9998, 19.001), (47.0, 19.002), (47.0002, 19.003)]
+    builder.stops = {**STOPS, "X": Stop("X", "Across", *flat_track[-1])}
+    builder._osm_tracks = _graph([(47.0, 19.0), (47.0, 19.001), (47.0, 19.002), (47.0, 19.004)], flat_track)
+    builder._osm_tracks.nodes[(47.0, 19.002)]["crossing"] = crossing
+
+    turning = [(47.0, 19.0), (47.0, 19.001), *flat_track[1:]]
+
+    assert _points(builder, ("A", "X")) == ([(47.0, 19.0), flat_track[-1]] if crossing else turning)
+
+
+def test_a_track_route_keeps_to_the_right_hand_track(tmp_path: Path) -> None:
+    north, south = 47.00004, 47.0
+    builder = _builder(tmp_path, {})
+    builder.stops = {"W": Stop("W", "West", north, 19.0), "E": Stop("E", "East", north, 19.02)}
+    builder._osm_tracks = _graph(
+        [(north, 19.0), (north, 19.001), (north, 19.019), (north, 19.02)],
+        [(south, 19.0), (south, 19.0012), (south, 19.0188), (south, 19.02)],
+        [(north, 19.001), (south, 19.0012)],
+        [(south, 19.0188), (north, 19.019)],
+    )
+
+    over_the_south_track = [(north, 19.0), (north, 19.001), (south, 19.0012), (south, 19.0188), (north, 19.019)]
+
+    assert _points(builder, ("W", "E")) == [*over_the_south_track, (north, 19.02)]
+    assert _points(builder, ("E", "W")) == [(north, 19.02), (north, 19.019), (north, 19.001), (north, 19.0)]
 
 
 def test_shape_hops_are_read_with_their_points(tmp_path: Path) -> None:

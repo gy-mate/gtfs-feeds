@@ -7,6 +7,7 @@ import itertools
 import logging
 import math
 import re
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
@@ -43,6 +44,14 @@ SELECT ?wkt (GROUP_CONCAT(?member; separator=" ") AS ?nodes) WHERE {
 }
 GROUP BY ?way ?wkt
 """
+CROSSINGS_QUERY = """
+PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
+PREFIX osmnode: <https://www.openstreetmap.org/node/>
+SELECT ?node WHERE {
+  VALUES ?node { %(nodes)s }
+  ?node osmkey:railway "railway_crossing" .
+}
+"""
 USER_AGENT = "depot-trips-gtfs (https://github.com/gy-mate/gtfs-feeds)"
 
 # An OSM route much longer than the straight line between two stops has found the wrong tracks.
@@ -51,10 +60,17 @@ OSM_DETOUR_METRES = 300
 
 # Budapest's tram tracks in OSM bend by at most 38° at a point, so a tram runs on through turns up to this. Turning
 # back over a switch's other leg is the same turn the other way round: 180° less this, or more. Those between are
-# tracks crossing.
+# tracks crossing. Tracks may also cross at a flatter angle than this: at an OSM railway_crossing, a tram only runs
+# straight on.
 SHARPEST_TURN_DEGREES = 50
 # What each turning back counts as, so a route has as few as it can.
 TURNING_BACK_METRES = 1000
+
+# Trams keep to the right-hand track of a pair: a stretch with a parallel track this far to its right, and none to its
+# left, counts as this many times its length. Short stretches on the left, such as up to a crossover, stay possible.
+PARALLEL_TRACK_METRES = (2.5, 6)
+PARALLEL_DEGREES = 11
+LEFT_TRACK_FACTOR = 3
 
 # A point this close to a track is on it. One farther off, such as a stop beside a double track, may belong to a track
 # this much farther than the nearest, but each metre off a track costs as much as this many along it.
@@ -71,6 +87,11 @@ JOINT_SPACING_METRES = 0.5
 # A point a hop's shape must pass (an OSM node), or a stretch of track it must run along (an OSM way's points, in
 # either direction), as (lat, lon).
 type Anchor = tuple[tuple[float, float], ...]
+
+# A stretch of track between two neighbouring points of an OSM way, as (lat, lon) each.
+type Stretch = tuple[tuple[float, float], tuple[float, float]]
+
+METRES_PER_DEGREE = 111_195
 
 
 @dataclass(frozen=True)
@@ -97,6 +118,7 @@ class ShapeBuilder:
         self.hints = hints or {}
         self._osm_tracks: networkx.Graph | None = None
         self._osm_turns: networkx.DiGraph | None = None
+        self._osm_stretches = _StretchIndex(())
 
     def build(self, stop_sequences: list[tuple[str, ...]], shape_id_prefix: str) -> dict[tuple[str, ...], Shape]:
         hops = {hop for sequence in stop_sequences for hop in zip(sequence, sequence[1:], strict=False)}
@@ -202,7 +224,8 @@ class ShapeBuilder:
     def _link_ends(self, turns: networkx.DiGraph, start: tuple[float, float], end: tuple[float, float]) -> None:
         """Link START and END to the stretches of track the two points are beside. A tram sets off either way, so it
         can turn back at an anchor, where two routes meet."""
-        from_stretches, to_stretches = _beside(turns, start), _beside(turns, end)
+        from_stretches = _beside(turns, self._osm_stretches, start)
+        to_stretches = _beside(turns, self._osm_stretches, end)
         for beside in from_stretches:
             for following in list(turns.successors(beside.stretch)):
                 turns.add_edge(START, following, metres=beside.cost + beside.metres_ahead)
@@ -220,22 +243,32 @@ class ShapeBuilder:
 
     def _track_turns(self) -> networkx.DiGraph:
         """Which stretch of track a tram can go on to from which: each is a pair of neighbouring points, once in
-        either direction, linked where a tram runs on from one to the other or turns back over a switch. A link's
-        metres are its first stretch's."""
+        either direction, linked where a tram runs on from one to the other or turns back over a switch. A stretch's
+        metres are its length, times LEFT_TRACK_FACTOR on the left-hand track of a pair. A link's metres are its first
+        stretch's."""
         if self._osm_turns is not None:
             return self._osm_turns
 
         tracks = self._tracks()
+        stretches = _StretchIndex(tracks.edges)
         turns = networkx.DiGraph()
         for a, b in tracks.to_directed().edges:
-            turns.add_node((a, b))
-            for c in tracks[b]:
-                degrees = _turn_degrees(a, b, c)
+            factor = LEFT_TRACK_FACTOR if _on_left_track(a, b, stretches) else 1
+            turns.add_node((a, b), metres=tracks.edges[a, b]["metres"] * factor)
+
+        for a, b in list(turns.nodes):
+            degrees_to = {c: _turn_degrees(a, b, c) for c in tracks[b] if c != a}
+            if tracks.nodes[b].get("crossing") and degrees_to:
+                straight_on = min(degrees_to, key=degrees_to.__getitem__)
+                degrees_to = {straight_on: degrees_to[straight_on]}
+
+            for c, degrees in degrees_to.items():
                 turning_back = degrees >= 180 - SHARPEST_TURN_DEGREES
-                if c != a and (turning_back or degrees <= SHARPEST_TURN_DEGREES):
-                    turns.add_edge((a, b), (b, c), metres=tracks.edges[a, b]["metres"], turning_back=turning_back)
+                if turning_back or degrees <= SHARPEST_TURN_DEGREES:
+                    turns.add_edge((a, b), (b, c), metres=turns.nodes[a, b]["metres"], turning_back=turning_back)
 
         self._osm_turns = turns
+        self._osm_stretches = stretches
 
         return turns
 
@@ -244,36 +277,61 @@ class ShapeBuilder:
             return self._osm_tracks
 
         try:
-            response = httpx.post(
-                QLEVER_OSM_URL,
-                data={"query": TRAM_TRACKS_QUERY % {"area_relation": self.osm_area_relation}},
-                headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
-                timeout=120,
-            )
-            response.raise_for_status()
+            ways = _qlever(TRAM_TRACKS_QUERY % {"area_relation": self.osm_area_relation})
         except httpx.HTTPError as error:
             logger.warning("No OSM tram tracks from QLever (%s); hops no regular trip runs get straight lines", error)
             self._osm_tracks = networkx.Graph()
             return self._osm_tracks
 
-        graph = track_graph(
-            (binding["wkt"]["value"], binding["nodes"]["value"]) for binding in response.json()["results"]["bindings"]
-        )
+        graph = track_graph((way["wkt"], way["nodes"]) for way in ways)
         if graph.number_of_nodes() == 0:
             logger.warning(
                 "QLever found no OSM tram tracks in relation %d; hops no regular trip runs get straight lines",
                 self.osm_area_relation,
             )
 
+        _mark_crossings(graph)
         self._osm_tracks = graph
 
         return graph
 
 
+def _qlever(query: str) -> list[dict[str, str]]:
+    """The rows of a query over QLever's OSM data: the value of each variable."""
+    response = httpx.post(
+        QLEVER_OSM_URL,
+        data={"query": query},
+        headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT},
+        timeout=120,
+    )
+    response.raise_for_status()
+
+    return [
+        {variable: value["value"] for variable, value in binding.items()}
+        for binding in response.json()["results"]["bindings"]
+    ]
+
+
+def _mark_crossings(tracks: networkx.Graph) -> None:
+    """Mark the points where OSM says two tracks cross without a switch, asking only about those four tracks meet at."""
+    points = {node_id: point for point, node_id in tracks.nodes(data="node_id") if tracks.degree(point) == 4}
+    if not points:
+        return
+
+    try:
+        crossings = _qlever(CROSSINGS_QUERY % {"nodes": " ".join(f"osmnode:{node_id}" for node_id in points)})
+    except httpx.HTTPError as error:
+        logger.warning("No OSM track crossings from QLever (%s); shapes may turn where tracks cross flatly", error)
+        return
+
+    for crossing in crossings:
+        tracks.nodes[points[int(crossing["node"].rsplit("/", 1)[1])]]["crossing"] = True
+
+
 def track_graph(ways: Iterable[tuple[str, str]]) -> networkx.Graph:
     """The tracks as a graph of points, from each way's WKT and its nodes ("<position>:<node ID>", one per point).
     Ways meet where they share an OSM node: QLever may write one node's coordinates a 7th decimal apart in two ways,
-    so each node keeps the coordinates of the first way it appears in."""
+    so each node keeps the coordinates of the first way it appears in. Each point carries its node_id."""
     graph = networkx.Graph()
     located: dict[int, tuple[float, float]] = {}
     for wkt, members in ways:
@@ -288,6 +346,7 @@ def track_graph(ways: Iterable[tuple[str, str]]) -> networkx.Graph:
             continue
 
         points = [located.setdefault(node_id, point) for node_id, point in zip(node_ids, coordinates, strict=True)]
+        graph.add_nodes_from((point, {"node_id": node_id}) for point, node_id in zip(points, node_ids, strict=True))
         for a, b in zip(points, points[1:], strict=False):
             if a != b:
                 graph.add_edge(a, b, metres=metres_between(*a, *b))
@@ -368,30 +427,91 @@ def _shortest_route(turns: networkx.DiGraph, turning_back: bool) -> list[tuple[f
     return [stretch_start for stretch_start, _ in stretches]
 
 
+class _StretchIndex:
+    """Finds the stretches of track around a point without looking at all of them."""
+
+    CELL_METRES = 50
+
+    def __init__(self, stretches: Iterable[Stretch]) -> None:
+        self._by_cell: dict[tuple[int, int], list[Stretch]] = defaultdict(list)
+        self._all = list(stretches)
+        for a, b in self._all:
+            (north_a, east_a), (north_b, east_b) = self._cell(a), self._cell(b)
+            for north in range(min(north_a, north_b), max(north_a, north_b) + 1):
+                for east in range(min(east_a, east_b), max(east_a, east_b) + 1):
+                    self._by_cell[(north, east)].append((a, b))
+
+    def around(self, point: tuple[float, float]) -> set[Stretch]:
+        """Every stretch within CELL_METRES of the point, and some farther ones; all of them where none is near."""
+        north, east = self._cell(point)
+        found = {
+            stretch
+            for d_north, d_east in itertools.product((-1, 0, 1), repeat=2)
+            for stretch in self._by_cell.get((north + d_north, east + d_east), ())
+        }
+        if any(_place_on(point, *stretch)[1] + OTHER_TRACK_METRES <= self.CELL_METRES for stretch in found):
+            return found
+
+        return set(self._all)
+
+    def _cell(self, point: tuple[float, float]) -> tuple[int, int]:
+        lat, lon = point
+        # Longitude degrees shorten away from the equator; a whole degree's cosine keeps the grid regular.
+        lon_metres = METRES_PER_DEGREE * math.cos(math.radians(round(lat)))
+
+        return int(lat * METRES_PER_DEGREE // self.CELL_METRES), int(lon * lon_metres // self.CELL_METRES)
+
+
+def _on_left_track(a: tuple[float, float], b: tuple[float, float], stretches: _StretchIndex) -> bool:
+    """Whether the stretch from a to b is the left-hand track of a pair: a parallel one to its right, none to its
+    left."""
+    middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    nearest, farthest = PARALLEL_TRACK_METRES
+    on_right = False
+    for c, d in stretches.around(middle):
+        degrees = _degrees_between(a, b, c, d)
+        if min(degrees, 180 - degrees) > PARALLEL_DEGREES:
+            continue
+
+        share, metres_off = _place_on(middle, c, d)
+        if not nearest <= metres_off <= farthest:
+            continue
+
+        beside = (c[0] + (d[0] - c[0]) * share, c[1] + (d[1] - c[1]) * share)
+        if _is_left_of(beside, a, b):
+            return False
+
+        on_right = True
+
+    return on_right
+
+
 @dataclass(frozen=True)
 class _Beside:
-    """A stretch of track a point is beside: the metres along it before and after the point's place on it, and the
-    cost of the point being off it."""
+    """A stretch of track a point is beside: the metres along it before and after the point's place on it, as the
+    turns count them, and the cost of the point being off it."""
 
-    stretch: tuple[tuple[float, float], tuple[float, float]]
+    stretch: Stretch
     cost: float
     metres_behind: float
     metres_ahead: float
 
 
-def _beside(turns: networkx.DiGraph, point: tuple[float, float]) -> list[_Beside]:
-    """The stretches of the track nearest the point and, for a point off the tracks such as a stop, of those little
-    farther from it: a stop may stand between two tracks."""
+def _beside(turns: networkx.DiGraph, stretches: _StretchIndex, point: tuple[float, float]) -> list[_Beside]:
+    """The stretches of the track nearest the point, in either direction, and, for a point off the tracks such as a
+    stop, of those little farther from it: a stop may stand between two tracks."""
     found = []
-    for a, b in turns.nodes:
-        share, metres_off = _place_on(point, a, b)
-        metres = metres_between(*a, *b)
-        found.append((metres_off, _Beside((a, b), metres_off * OFF_TRACK_COST, metres * share, metres * (1 - share))))
+    for a, b in stretches.around(point):
+        for stretch in ((a, b), (b, a)):
+            share, metres_off = _place_on(point, *stretch)
+            metres = turns.nodes[stretch]["metres"]
+            cost = metres_off * OFF_TRACK_COST
+            found.append((metres_off, _Beside(stretch, cost, metres * share, metres * (1 - share))))
 
     nearest = min(metres_off for metres_off, _ in found)
     farthest = nearest + (OTHER_TRACK_METRES if nearest > ON_TRACK_METRES else ON_TRACK_METRES)
 
-    return [beside for metres_off, beside in found if metres_off <= farthest]
+    return sorted((beside for metres_off, beside in found if metres_off <= farthest), key=lambda beside: beside.stretch)
 
 
 def _place_on(point: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
@@ -406,11 +526,23 @@ def _place_on(point: tuple[float, float], a: tuple[float, float], b: tuple[float
 
 def _turn_degrees(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> float:
     """How far the way from a over b to c turns at b: 0 straight on, 180 back the way it came."""
-    scale = math.cos(math.radians(b[0]))
-    before = math.atan2(b[0] - a[0], (b[1] - a[1]) * scale)
-    after = math.atan2(c[0] - b[0], (c[1] - b[1]) * scale)
+    return _degrees_between(a, b, b, c)
 
-    return abs(math.degrees(math.remainder(after - before, math.tau)))
+
+def _degrees_between(
+    a: tuple[float, float], b: tuple[float, float], c: tuple[float, float], d: tuple[float, float]
+) -> float:
+    """The angle between the directions from a to b and from c to d: 0 the same, 180 opposite."""
+    scale = math.cos(math.radians(b[0]))
+    first = math.atan2(b[0] - a[0], (b[1] - a[1]) * scale)
+    second = math.atan2(d[0] - c[0], (d[1] - c[1]) * scale)
+
+    return abs(math.degrees(math.remainder(second - first, math.tau)))
+
+
+def _is_left_of(point: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> bool:
+    """Whether the point lies to the left of the way from a to b."""
+    return (b[1] - a[1]) * (point[0] - a[0]) > (b[0] - a[0]) * (point[1] - a[1])
 
 
 def metres_between(lat_a: float, lon_a: float, lat_b: float, lon_b: float) -> float:
