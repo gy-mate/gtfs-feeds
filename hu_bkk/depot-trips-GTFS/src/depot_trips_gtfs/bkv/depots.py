@@ -111,6 +111,11 @@ DEPOTS = {
 }
 DEPOT_CODE_PREFIX = "0031"
 
+# The OSM nodes of stops on the street that BKK's feed lacks; the ref:bkk of each becomes its stop_id.
+STOPS_BKK_LACKS = (
+    724853506,  # 082201, Bécsi út / Vörösvári út, where line 17's pull-outs and the pull-ins wait
+)
+
 # Stops passengers of no depot run may use. A pull-out passing one is published from the stop after it, a pull-in
 # up to the stop before it. None at the moment.
 NON_PUBLIC_STOP_IDS: frozenset[str] = frozenset()
@@ -179,19 +184,18 @@ def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> Depot
             continue
 
         assert depot.osm_node_id is not None
-        response = client.get(OSM_NODE_URL.format(node_id=depot.osm_node_id), headers={"User-Agent": USER_AGENT})
-        response.raise_for_status()
-        node = response.json()["elements"][0]
-        tags = node.get("tags", {})
+        gate, boarding = _osm_stop(depot.osm_node_id, client)
+        stop_ids_by_code[code] = gate.stop_id
+        track_joins_by_stop_id[gate.stop_id] = depot.track_joins
+        if gate.stop_id not in known_stop_ids:
+            new_stops.append(gate)
+            wheelchair_boarding[gate.stop_id] = boarding
 
-        stop_id = tags["ref:bkk"]
-        stop_ids_by_code[code] = stop_id
-        track_joins_by_stop_id[stop_id] = depot.track_joins
-        if stop_id in known_stop_ids:
-            continue
-
-        new_stops.append(Stop(stop_id, tags.get("name", depot.name), float(node["lat"]), float(node["lon"])))
-        wheelchair_boarding[stop_id] = WHEELCHAIR_BOARDING.get(tags.get("wheelchair", ""), "")
+    for node_id in STOPS_BKK_LACKS:
+        stop, boarding = _osm_stop(node_id, client)
+        if stop.stop_id not in known_stop_ids:
+            new_stops.append(stop)
+            wheelchair_boarding[stop.stop_id] = boarding
 
     publishing_rules = PublishingRules(
         closed_gates=frozenset(
@@ -219,8 +223,19 @@ def resolve_depot_stops(known_stop_ids: set[str], client: httpx.Client) -> Depot
     )
 
 
+def _osm_stop(node_id: int, client: httpx.Client) -> tuple[Stop, str]:
+    """An OSM node as a stop, with its wheelchair_boarding."""
+    response = client.get(OSM_NODE_URL.format(node_id=node_id), headers={"User-Agent": USER_AGENT})
+    response.raise_for_status()
+    node = response.json()["elements"][0]
+    tags = node["tags"]
+    stop = Stop(tags["ref:bkk"], tags["name"], float(node["lat"]), float(node["lon"]))
+
+    return stop, WHEELCHAIR_BOARDING.get(tags.get("wheelchair", ""), "")
+
+
 def stop_rows(depot_stops: DepotStops) -> list[dict[str, str]]:
-    """The new depot gates as stops.txt rows; BKK writes each stop_id as its stop_code too."""
+    """The stops BKK's feed lacks as stops.txt rows; BKK writes each stop_id as its stop_code too."""
     return [
         {
             "stop_id": stop.stop_id,

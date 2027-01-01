@@ -69,7 +69,10 @@ ROLLING_PAST_DAYS = 30
 # 12: shapes turn only on switches, keep to the right-hand track and join stops at a right angle; line 4/6 pull-ins run
 #     straight on at Orczy tér, Szépilona's runs end and start at Budagyöngye, Baross's use its northwest exit, and
 #     Száva's pull-outs pass 008377 without F01452.
-BUILD_VERSION = 12
+# 13: runs leave out platforms the trams don't pass (F01454 from 009632), and end on the track of their regular trip;
+#     line 4/6 pull-outs run by the siding at Magdolna utca to F01297, line 1's pull-ins from Etele út start at 066459,
+#     and runs from and to Bécsi út / Vörösvári út by Árpád híd use the stops where the trams wait.
+BUILD_VERSION = 13
 SHEET_SUFFIX = ".xlsx"
 
 BUDAPEST_OSM_RELATION = 37244

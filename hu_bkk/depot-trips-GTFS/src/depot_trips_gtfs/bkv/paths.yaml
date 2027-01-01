@@ -952,7 +952,7 @@
     - "F00626" # Szentlélek tér H
     - "F00614" # Flórián tér
     - "F00586" # Óbudai rendelőintézet
-    - "F00569" # Bécsi út / Vörösvári út
+    - "F00568" # Bécsi út / Vörösvári út
 
 # Line 23 pull-outs Mester utca / Könyves Kálmán körút → Haller utca / Mester utca: they end at F01390, where the
 # 23's own trips start, after turning into Haller utca.
@@ -1072,7 +1072,8 @@
   to: "003113"
   length: 20527
   stops:
-    - "F00569" # Bécsi út / Vörösvári út
+    - "082200" # Bécsi út / Vörösvári út
+    - "082201" # Bécsi út / Vörösvári út
     - "F00587" # Óbudai rendelőintézet
     - "F00615" # Flórián tér
     - "F00629" # Szentlélek tér H
@@ -1946,3 +1947,97 @@
     - "F02674" # Frangepán utca
     - "F02585" # Béke tér
     - "F02597" # Lehel utca / Róbert Károly körút
+
+# Bécsi út / Vörösvári út from and to the east (your picks V01, V02 and V04, by the recordings of 10–15 December). The
+# trams never reach F00569, line 1's stop on Vörösvári út.
+# Line 17 pull-outs: 10 of 11 waited at 082201, and left from there for the regular trip.
+- from: "003112"
+  to: "003070"
+  length: 7692
+  stops:
+    - "009646" # Angyalföld kocsiszín (Pozsonyi kapu)
+    - "091817" # Angyalföld vasútállomás
+    - "F02545" # Gyöngyösi utca
+    - "F02660" # Rokolya utca
+    - "F02553" # Fiastyúk utca
+    - "F02674" # Frangepán utca
+    - "F02585" # Béke tér
+    - "F02597" # Lehel utca / Róbert Károly körút
+    - "F02642" # Honvédkórház
+    - "F02578" # Göncz Árpád városközpont M
+    - "F02527" # Népfürdő utca / Árpád híd
+    - "F00626" # Szentlélek tér H
+    - "F00614" # Flórián tér
+    - "F00586" # Óbudai rendelőintézet
+    - "082201" # Bécsi út / Vörösvári út
+
+# Line 19 pull-outs: 9 of 10 took the siding by OSM way 58473793 and waited at F00568.
+- from: "008071"
+  to: "003070"
+  length: 12160
+  stops:
+    - "F01502" # Ferencváros vá. - Málenkij Robot Eh.
+    - "F01499" # Albert Flórián út
+    - "008286" # Népliget M
+    - "008147" # Vajda Péter utca
+    - "008149" # Kőbányai út / Könyves Kálmán körút
+    - "F01275" # Hidegkuti Nándor Stadion
+    - "F01328" # Hős utca
+    - "F01323" # Puskás Ferenc Stadion M
+    - "F02743" # Egressy út / Hungária körút
+    - "F02732" # Zugló vasútállomás
+    - "F02980" # Ajtósi Dürer sor
+    - "F02924" # Erzsébet királyné útja, aluljáró
+    - "F02893" # Kacsóh Pongrác út
+    - "F02631" # Vágány utca / Róbert Károly körút
+    - "F02597" # Lehel utca / Róbert Károly körút
+    - "F02642" # Honvédkórház
+    - "F02578" # Göncz Árpád városközpont M
+    - "F02527" # Népfürdő utca / Árpád híd
+    - "F00626" # Szentlélek tér H
+    - "F00614" # Flórián tér
+    - "F00586" # Óbudai rendelőintézet
+    - "F00568" # Bécsi út / Vörösvári út
+
+# Pull-ins of lines 17 and 41: all 16 recorded ones, line 19's included, ran past 082201 after 082200.
+- from: "003070"
+  to: "F02596"
+  stops:
+    - "082200" # Bécsi út / Vörösvári út
+    - "082201" # Bécsi út / Vörösvári út
+    - "F00587" # Óbudai rendelőintézet
+    - "F00615" # Flórián tér
+    - "F00629" # Szentlélek tér H
+    - "F02528" # Népfürdő utca / Árpád híd
+    - "F02600" # Göncz Árpád városközpont M
+    - "F02643" # Honvédkórház
+    - "F02596" # Lehel utca / Róbert Károly körút
+
+# Line 19's.
+- from: "003070"
+  to: "008071"
+  length: 12518
+  stops:
+    - "082200" # Bécsi út / Vörösvári út
+    - "082201" # Bécsi út / Vörösvári út
+    - "F00587" # Óbudai rendelőintézet
+    - "F00615" # Flórián tér
+    - "F00629" # Szentlélek tér H
+    - "F02528" # Népfürdő utca / Árpád híd
+    - "F02600" # Göncz Árpád városközpont M
+    - "F02643" # Honvédkórház
+    - "F02596" # Lehel utca / Róbert Károly körút
+    - "F02632" # Vágány utca / Róbert Károly körút
+    - "F02894" # Kacsóh Pongrác út
+    - "F02923" # Erzsébet királyné útja, aluljáró
+    - "F02979" # Ajtósi Dürer sor
+    - "F02731" # Zugló vasútállomás
+    - "F02744" # Egressy út / Hungária körút
+    - "F01322" # Puskás Ferenc Stadion M
+    - "F01329" # Hős utca
+    - "008262" # Hidegkuti Nándor Stadion
+    - "008148" # Kőbányai út / Könyves Kálmán körút
+    - "008146" # Vajda Péter utca
+    - "F01286" # Népliget M
+    - "F01498" # Albert Flórián út
+    - "F01503" # Ferencváros vá. - Málenkij Robot Eh.
