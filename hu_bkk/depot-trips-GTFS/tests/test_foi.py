@@ -476,7 +476,9 @@ def test_a_mail_dry_run_is_a_dry_run_that_saves_the_request(monkeypatch: pytest.
     monkeypatch.delenv("POSTGRES_HOST", raising=False)
     monkeypatch.setattr(foi.storage, "list_uris", lambda uri: iter(()))
     monkeypatch.setattr(foi.mail.storage, "upload_bytes", lambda data, uri, content_type: saved.__setitem__(uri, data))
-    monkeypatch.setattr(foi, "current_coverage", lambda gtfs: COVERAGE)
+    # The run's clock is the real one.
+    today = datetime.date.today()
+    monkeypatch.setattr(foi, "current_coverage", lambda gtfs: (today, today + datetime.timedelta(days=30)))
 
     foi.run_foi(gtfs=None, dry_run=False)
 
