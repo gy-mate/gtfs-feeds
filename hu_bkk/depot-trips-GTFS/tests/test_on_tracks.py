@@ -1,4 +1,5 @@
 import dataclasses
+import datetime
 import zipfile
 from array import array
 from pathlib import Path
@@ -10,7 +11,7 @@ from depot_trips_gtfs.bkv.on_tracks import TrackFitter
 from depot_trips_gtfs.bkv.schedule import ChainOnService, RegularTripLink, RunTrip
 from depot_trips_gtfs.bkv.sheet import Activity, Chain, SheetRow
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, Trip, TripStops
-from depot_trips_gtfs.shapes import Course, ShapeBuilder, metres_between
+from depot_trips_gtfs.shapes import Anchor, Course, ShapeBuilder, metres_between
 
 # The main track runs east along latitude 47. At 19.004 a siding leaves it to the right, runs 9 m south of it and ends at
 # 19.01; a loop north of it ends 55 m away. Each degree of longitude is 76 km here.
@@ -83,6 +84,49 @@ def _fitted(builder: ShapeBuilder, run: RunTrip, regular_trip: str | None = None
     TrackFitter(builder, builder.feed, STOPS).fit([chain])
 
     return chain.trips[0]
+
+
+def test_a_platform_the_tram_doesnt_pass_is_left_out_and_the_other_times_stay(tmp_path: Path) -> None:
+    run = _run(("WEST", "JUNCTION", "JUNCTION, NORTH", "MAIN"))
+
+    fitted = _fitted(_builder(tmp_path), run)
+
+    assert fitted.stop_ids == ("WEST", "JUNCTION", "MAIN")
+    assert fitted.times == (0, 100, 300)
+    assert (fitted.published_from, fitted.published_to) == (0, 2)
+
+
+@pytest.mark.parametrize(
+    ("published", "left"),
+    [((0, 4), (0, 3)), ((1, 4), (1, 3)), ((3, 4), (2, 3)), ((0, 1), (0, 1)), ((None, None), (None, None))],
+)
+def test_leaving_out_a_stop_keeps_the_others_published(published: tuple, left: tuple) -> None:
+    run = _run(("WEST", "JUNCTION", "JUNCTION, NORTH", "MAIN", "EAST"))
+    run = dataclasses.replace(run, published_from=published[0], published_to=published[1])
+
+    shorter = run.without_stop(2)
+
+    assert (shorter.published_from, shorter.published_to) == left
+
+
+def test_a_platform_on_the_trams_way_stays(tmp_path: Path) -> None:
+    stop_ids = ("WEST", "JUNCTION", "JUNCTION, BESIDE", "MAIN")
+
+    assert _fitted(_builder(tmp_path), _run(stop_ids)).stop_ids == stop_ids
+
+
+def test_platforms_a_regular_trip_joins_stay(tmp_path: Path) -> None:
+    stop_ids = ("WEST", "JUNCTION", "JUNCTION, NORTH", "MAIN")
+    builder = _builder(tmp_path, JOINED=("JUNCTION", "JUNCTION, NORTH", "MAIN"))
+
+    assert _fitted(builder, _run(stop_ids)).stop_ids == stop_ids
+
+
+def test_a_platform_whose_tracks_are_chosen_stays(tmp_path: Path) -> None:
+    stop_ids = ("WEST", "JUNCTION", "JUNCTION, NORTH", "MAIN")
+    chosen = {("JUNCTION, NORTH", "MAIN"): (Anchor("node/1", datetime.datetime.now(datetime.UTC)),)}
+
+    assert _fitted(_builder(tmp_path, chosen), _run(stop_ids)).stop_ids == stop_ids
 
 
 def test_a_pull_out_ends_at_the_regular_trips_platform_where_its_own_is_on_another_track(tmp_path: Path) -> None:

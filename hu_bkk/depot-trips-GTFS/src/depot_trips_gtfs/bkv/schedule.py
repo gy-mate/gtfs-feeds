@@ -62,6 +62,22 @@ class RunTrip:
             self.goes_on_to if self.published_to == len(self.stop_ids) - 1 else None,
         )
 
+    def without_stop(self, index: int) -> RunTrip:
+        """Without a stop between its ends; the times at the others stay."""
+        published_from, published_to = self.published_from, self.published_to
+        if published_from is not None and index < published_from:
+            published_from -= 1
+        if published_to is not None and index <= published_to:
+            published_to -= 1
+
+        return replace(
+            self,
+            stop_ids=(*self.stop_ids[:index], *self.stop_ids[index + 1 :]),
+            times=(*self.times[:index], *self.times[index + 1 :]),
+            published_from=published_from,
+            published_to=published_to,
+        )
+
     def with_end(self, stop_id: str, last: bool) -> RunTrip:
         """With another stop as its last, or as its first."""
         return replace(self, stop_ids=(*self.stop_ids[:-1], stop_id) if last else (stop_id, *self.stop_ids[1:]))

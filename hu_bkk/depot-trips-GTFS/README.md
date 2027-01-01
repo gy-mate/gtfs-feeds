@@ -40,9 +40,11 @@ BKV's "Kocsiszíni menetek" sheets list each tram's pull-outs (GF) and pull-ins 
   `depot-trips-gtfs BKV verify-paths` compares the paths with trams seen in recorded VehiclePositions snapshots,
   between their trips and the depots' grounds in OSM, noting the Alerts that close or divert a stretch.
   Depots without a gate stop in BKK's feed get one from OSM (`ref:bkk`), as does a stop on the street that it lacks.
-- **Which platforms.** Where a run meets the vehicle's regular trip, that trip's next stop (for a pull-in, its last one)
-  tells which track the run ends on: its shape follows that track, and if the run's own platform stands at another one,
-  it ends at the regular trip's platform. Ends and tracks given in `paths.yaml` and `shape_hops.yaml` go before this.
+- **Which platforms.** Where a path has two platforms of a stop in a row that no regular trip joins, one the tram's way
+  over OSM's tracks passes by more than 15 m is left out. Where a run meets the vehicle's regular trip, that trip's next
+  stop (for a pull-in, its last one) tells which track the run ends on: its shape follows that track, and if the run's
+  own platform stands at another one, it ends at the regular trip's platform. Ends given in `paths.yaml` and tracks
+  given in `shape_hops.yaml` stay.
 - **Which part is published.** Trips end at the last stop where passengers may get off and start at the first where
   they may get on: depot gates are left out. Runs without passengers aren't published; they are kept in the
   database, with the rest of each vehicle's runs, for the realtime feed.

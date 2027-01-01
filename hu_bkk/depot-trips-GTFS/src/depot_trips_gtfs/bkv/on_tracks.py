@@ -1,5 +1,7 @@
-"""Fits the runs' stops to the tracks the trams run on: ends each run on the track of its vehicle's regular trip."""
+"""Fits the runs' stops to the tracks the trams run on: leaves out platforms a tram doesn't pass, and ends each run on
+the track of its vehicle's regular trip."""
 
+import itertools
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
@@ -8,6 +10,8 @@ from depot_trips_gtfs.gtfs import Stop, TramFeed
 from depot_trips_gtfs.paths import distance_metres
 from depot_trips_gtfs.shapes import ShapeBuilder
 
+# A platform farther than this from the tram's way is one it doesn't pass.
+PASSED_METRES = 15
 # The way on to the regular trip's next stop tells a run's track at its end only where it passes this close to the end.
 # At a terminus loop it doesn't.
 NEIGHBOURING_TRACK_METRES = 30
@@ -22,10 +26,37 @@ class TrackFitter:
         self.builder = builder
         self.feed = feed
         self.stops = stops
+        self._regular_hops = {
+            hop for trip_stops in feed.trip_stops.values() for hop in itertools.pairwise(trip_stops.stop_ids)
+        }
 
     def fit(self, chains: Iterable[ChainOnService]) -> None:
         for chain in chains:
-            chain.trips = [self._on_the_regular_trips_track(trip, chain) for trip in chain.trips]
+            trips = [self._without_platforms_not_passed(trip) for trip in chain.trips]
+            chain.trips = [self._on_the_regular_trips_track(trip, chain) for trip in trips]
+
+    def _without_platforms_not_passed(self, trip: RunTrip) -> RunTrip:
+        """Without the platforms the path finder joined to another of the same stop, which no regular trip does, though
+        the tram's way between the stops on either side doesn't pass them."""
+        index = 1
+        while index < len(trip.stop_ids) - 1:
+            before, platform, after = trip.stop_ids[index - 1 : index + 2]
+            if self._is_joined_but_not_passed(before, platform, after):
+                trip = trip.without_stop(index)
+            else:
+                index += 1
+
+        return trip
+
+    def _is_joined_but_not_passed(self, before: str, platform: str, after: str) -> bool:
+        hops = ((before, platform), (platform, after))
+        joined = any(hop not in self._regular_hops and self._same_stop(*hop) for hop in hops)
+        if not joined or any(hop in self.builder.hints for hop in hops):
+            return False
+
+        way = self.builder.way(before, after)
+
+        return bool(way) and self.builder.metres_off(way, platform) > PASSED_METRES
 
     def _on_the_regular_trips_track(self, trip: RunTrip, chain: ChainOnService) -> RunTrip:
         """The run that meets the vehicle's regular trip, with the stop that trip goes on to or comes from: its shape
