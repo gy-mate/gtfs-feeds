@@ -32,7 +32,7 @@ from depot_trips_gtfs.database import (
 )
 from depot_trips_gtfs.gtfs import Stop, TramFeed
 from depot_trips_gtfs.realtime.predict import IndexChain, IndexLink, IndexStop, IndexTrip, PassedStop
-from depot_trips_gtfs.shapes import Shape
+from depot_trips_gtfs.shapes import Course, Shape
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,7 @@ class FeedStore:
         days: Sequence[ProcessedDay],
         feed: TramFeed | None,
         stops: Mapping[str, Stop],
-        shapes: Mapping[tuple[str, ...], Shape],
+        shapes: Mapping[Course, Shape],
         bkk: BkkRows,
         bkk_feed_version: str,
         window_start: datetime.date,
@@ -373,7 +373,7 @@ def _insert_day(
     day: ProcessedDay,
     feed: TramFeed,
     stops: Mapping[str, Stop],
-    shapes: Mapping[tuple[str, ...], Shape],
+    shapes: Mapping[Course, Shape],
     bkk_feed_version: str,
     now: datetime.datetime,
     build_version: int,
@@ -416,7 +416,7 @@ def _insert_day(
         linked = feed.trips.get(link.trip_id) if link else None
 
         for position, trip in enumerate(instance.trips):
-            shape = shapes[trip.stop_ids[trip.published_part]] if trip.published else None
+            shape = shapes[trip.course] if trip.published else None
             trip_rows.append(
                 {
                     "service_date": service_date,

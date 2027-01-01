@@ -20,7 +20,7 @@ from depot_trips_gtfs.bkv.sheet import Chain, SheetRow
 from depot_trips_gtfs.database import FeedShape, alembic_config, upgrade
 from depot_trips_gtfs.gtfs import ShapePoint, Stop, TramFeed, Trip
 from depot_trips_gtfs.realtime.predict import PassedStop
-from depot_trips_gtfs.shapes import Shape
+from depot_trips_gtfs.shapes import Course, Shape
 
 NOW = datetime.datetime(2026, 12, 8, 18, 51, tzinfo=datetime.UTC)
 SERVICE = "D22420K1HPMAA-081"
@@ -70,8 +70,8 @@ FEED = TramFeed(
     service_dates={},
 )
 SEQUENCE: tuple[str, ...] = ("007967", "091817")
-SHAPES: dict[tuple[str, ...], Shape] = {
-    SEQUENCE: Shape(
+SHAPES = {
+    Course(SEQUENCE): Shape(
         "BKV_DEPOT_abc",
         [ShapePoint(47.465755, 19.021871, 0.0), ShapePoint(47.5, 19.05, 4321.04)],
         [0.0, 4321.04],
@@ -315,7 +315,7 @@ def test_a_shape_drawn_again_replaces_its_stored_points(
     upgrade(postgres_engine)
     store = FeedStore(postgres_engine)
     for points in (before, after):
-        shapes = {SEQUENCE: Shape("BKV_DEPOT_abc", points, [0.0, points[-1].distance])}
+        shapes = {Course(SEQUENCE): Shape("BKV_DEPOT_abc", points, [0.0, points[-1].distance])}
         store.load([pull_out(day)], FEED, STOPS, shapes, BKK, "2894.20261208", datetime.date(2026, 11, 1), NOW)
 
     rows = store.files(FEED_INFO)["shapes.txt"][1]
@@ -330,7 +330,7 @@ def test_a_shape_drawn_again_measures_the_other_days_trips_again(postgres_engine
     upgrade(postgres_engine)
     store = FeedStore(postgres_engine)
     for day, points in ((first_day, STRAIGHT), (second_day, ALONG_THE_TRACKS)):
-        shapes = {SEQUENCE: Shape("BKV_DEPOT_abc", points, [0.0, points[-1].distance])}
+        shapes = {Course(SEQUENCE): Shape("BKV_DEPOT_abc", points, [0.0, points[-1].distance])}
         store.load([pull_out(day)], FEED, STOPS, shapes, BKK, "2894.20261208", datetime.date(2026, 11, 1), NOW)
 
     with postgres_engine.connect() as connection:

@@ -28,6 +28,7 @@ import httpx
 
 from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows, tram_network
 from depot_trips_gtfs.bkv.feed_store import BkkRows, FeedStore, ProcessedDay, SheetSource, content_sha256
+from depot_trips_gtfs.bkv.on_tracks import TrackFitter
 from depot_trips_gtfs.bkv.open_paths import open_paths, report_open_paths
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE, load_shape_hops
 from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, run_ends
@@ -38,7 +39,7 @@ from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, write_feed
 from depot_trips_gtfs.notify import utc_now
 from depot_trips_gtfs.outage import reading_bkk_schedule_feed
 from depot_trips_gtfs.paths import PathFinder, load_overrides
-from depot_trips_gtfs.shapes import Shape, ShapeBuilder
+from depot_trips_gtfs.shapes import Course, Shape, ShapeBuilder
 from depot_trips_gtfs.storage import download_http, list_objects, local_copy
 from depot_trips_gtfs.storage import upload as upload_file
 
@@ -215,7 +216,7 @@ class Processed:
     days: list[ProcessedDay]
     feed: TramFeed | None
     stops: dict[str, Stop]
-    shapes: dict[tuple[str, ...], Shape]
+    shapes: dict[Course, Shape]
     bkk_rows: BkkRows
 
 
@@ -269,21 +270,17 @@ def process(
         days.append(ProcessedDay(source, chains))
         logger.info("Processed %s: %d chains", source.day, len(chains))
 
-    sequences = sorted(
-        {
-            trip.stop_ids[trip.published_part]
-            for day in days
-            for chain in day.chains
-            for trip in chain.trips
-            if trip.published
-        }
-    )
     tracks_as_of = min(feed_start(days, stored_departures) or now, now)
     logger.info(
         "Drawing shapes over OSM's tracks as of %s", f"{tracks_as_of.astimezone(LOCAL_TIMEZONE):%Y-%m-%d %H:%M}"
     )
     builder = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION, load_shape_hops(), tracks_as_of)
-    shapes = builder.build(sequences, SHAPE_ID_PREFIX)
+    fitter = TrackFitter(builder, feed, network.stops)
+    for day in days:
+        fitter.fit(day.chains)
+
+    courses = {trip.course for day in days for chain in day.chains for trip in chain.trips if trip.published}
+    shapes = builder.build(courses, SHAPE_ID_PREFIX)
     days = [replace(day, open_paths=open_paths(day.chains, builder.straight_hops, finder, feed.routes)) for day in days]
 
     return Processed(days, feed, network.stops, shapes, _bkk_rows(archive, days, stop_rows(depot_stops)))

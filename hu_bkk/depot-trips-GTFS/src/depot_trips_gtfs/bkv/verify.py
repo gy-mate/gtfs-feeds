@@ -37,7 +37,7 @@ from depot_trips_gtfs.observed import (
     stops_near_track,
 )
 from depot_trips_gtfs.paths import PathFinder, TramNetwork, UnknownStopError, load_overrides
-from depot_trips_gtfs.shapes import ShapeBuilder, metres_between
+from depot_trips_gtfs.shapes import Course, ShapeBuilder, metres_between
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +140,8 @@ def verify_paths(gtfs_path: Path, sheet_path: Path, observed_gtfs_path: Path, sn
     sequences |= {candidate for run in runs for candidate in run.candidates}
     builder = ShapeBuilder(archive, feed, network.stops, BUDAPEST_OSM_RELATION, load_shape_hops())
     shapes = {
-        sequence: [(point.lat, point.lon) for point in shape.points]
-        for sequence, shape in builder.build(sorted(sequences), SHAPE_ID_PREFIX).items()
+        course.stop_ids: [(point.lat, point.lon) for point in shape.points]
+        for course, shape in builder.build(map(Course, sequences), SHAPE_ID_PREFIX).items()
     }
 
     report = _report(planned, runs, stabled, alerts, shapes, network, observed_feed, feed, depot_stops.stop_ids_by_code)

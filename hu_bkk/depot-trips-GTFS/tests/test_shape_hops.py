@@ -10,7 +10,7 @@ import pytest
 from depot_trips_gtfs import overpass
 from depot_trips_gtfs.bkv.path_overrides import load_shape_hops
 from depot_trips_gtfs.gtfs import GtfsArchive, Stop, TramFeed, Trip, TripStops
-from depot_trips_gtfs.shapes import Anchor, MissingOsmElementError, ShapeBuilder, metres_between
+from depot_trips_gtfs.shapes import Anchor, Course, MissingOsmElementError, ShapeBuilder, metres_between
 
 # Two stops on a straight track, with a loop north of it between 19.001 and 19.003; C stands just before B's end of
 # the track, and D on a siding that leaves the track at 19.003, back towards A.
@@ -85,7 +85,8 @@ def _overpass_answers(
 
 
 def _points(builder: ShapeBuilder, sequence: tuple[str, ...] = ("A", "B")) -> list[tuple[float, float]]:
-    shape = builder.build([sequence], "X_")[sequence]
+    course = Course(sequence)
+    shape = builder.build([course], "X_")[course]
 
     return [(point.lat, point.lon) for point in shape.points]
 

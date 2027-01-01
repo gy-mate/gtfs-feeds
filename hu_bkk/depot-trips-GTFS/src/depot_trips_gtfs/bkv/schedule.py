@@ -4,12 +4,13 @@ feed has no such service, on the services of their line that run on the sheet's 
 import logging
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from depot_trips_gtfs.bkv.depots import PublishingRules
 from depot_trips_gtfs.bkv.sheet import Activity, Chain, DepotSheet, SheetRow
 from depot_trips_gtfs.gtfs import TramFeed, Trip
 from depot_trips_gtfs.paths import PathFinder, Resolution, RunEnds, TramNetwork, UnknownStopError
+from depot_trips_gtfs.shapes import Course
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,11 @@ class RunTrip:
     published_to: int | None
     # The line it is published under: the one it is performed as, where BKK's feed has it.
     route_id: str | None = None
+    # Whether its path is one the paths file gives, ends included.
+    path_decided: bool = False
+    # The stop of the vehicle's regular trip before the run's first or after its last, where it tells the run's track.
+    comes_from: str | None = None
+    goes_on_to: str | None = None
 
     @property
     def published_route_id(self) -> str:
@@ -46,6 +52,19 @@ class RunTrip:
             raise ValueError(f"{self.trip_id} isn't published")
 
         return slice(self.published_from, self.published_to + 1)
+
+    @property
+    def course(self) -> Course:
+        """What the shape of a published trip follows."""
+        return Course(
+            self.stop_ids[self.published_part],
+            self.comes_from if self.published_from == 0 else None,
+            self.goes_on_to if self.published_to == len(self.stop_ids) - 1 else None,
+        )
+
+    def with_end(self, stop_id: str, last: bool) -> RunTrip:
+        """With another stop as its last, or as its first."""
+        return replace(self, stop_ids=(*self.stop_ids[:-1], stop_id) if last else (stop_id, *self.stop_ids[1:]))
 
 
 @dataclass(frozen=True)
@@ -66,6 +85,11 @@ class ChainOnService:
     trips: list[RunTrip] = field(default_factory=list)
     # The passenger runs whose path isn't settled; without a resolution where an end is no stop the feed has.
     unsettled: list[tuple[SheetRow, Resolution | None]] = field(default_factory=list)
+
+    @property
+    def meeting_row(self) -> SheetRow:
+        """The run that meets the vehicle's regular trip."""
+        return _meeting_row(self.chain)
 
 
 def chains_on_services(
@@ -103,7 +127,7 @@ def chains_on_services(
             continue
 
         rows = chain.rows_for_predictions
-        resolved = []
+        resolved: list[Resolution | None] = []
         unsettled: list[tuple[SheetRow, Resolution | None]] = []
         for row in rows:
             try:
@@ -122,7 +146,7 @@ def chains_on_services(
                     unsettled.append((row, None))
                 continue
 
-            resolved.append(resolution.stop_ids)
+            resolved.append(resolution)
             if row.carries_passengers and resolution.status in ("ambiguous", "no_path"):
                 unsettled.append((row, resolution))
 
@@ -137,10 +161,11 @@ def chains_on_services(
         for service_id in services:
             link = links[service_id]
             instance = ChainOnService(service_id, chain, link, unsettled=unsettled)
-            for row, stop_ids in zip(rows, resolved, strict=True):
-                if stop_ids is None:
+            for row, resolution in zip(rows, resolved, strict=True):
+                if resolution is None:
                     continue
 
+                stop_ids = resolution.stop_ids
                 times = _interpolated_times(stop_ids, row.start_seconds, row.end_seconds, network)
                 published_from, published_to = (
                     _published_range(stop_ids, row.activity, rules) if row.carries_passengers else (None, None)
@@ -154,6 +179,7 @@ def chains_on_services(
                         published_from,
                         published_to,
                         route_id=_published_route_id(row, feed),
+                        path_decided=resolution.status == "override",
                     )
                 )
 
@@ -235,11 +261,15 @@ def _published_route_id(row: SheetRow, feed: TramFeed) -> str:
     return row.published_route_id if row.published_route_id in feed.routes else row.route_id
 
 
+def _meeting_row(chain: Chain) -> SheetRow:
+    return chain.rows[-1] if chain.activity == "GF" else chain.rows[0]
+
+
 def _link(chain: Chain, line_trips: list[Trip], feed: TramFeed, network: TramNetwork) -> RegularTripLink | None:
     """The regular trip a pull-out leads into, or a pull-in follows, among the vehicle's block line's trips. The
     first that meets the run of: the vehicle and line the run is performed as (Tev. forgsz., Tev. visz.); the same
     Forg. szám; that line; any."""
-    meeting_row = chain.rows[-1] if chain.activity == "GF" else chain.rows[0]
+    meeting_row = _meeting_row(chain)
     if chain.activity == "GF":
         meeting_name, meeting_seconds = meeting_row.to_name, meeting_row.end_seconds
     else:

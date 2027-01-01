@@ -77,6 +77,16 @@ class MissingOsmElementError(ValueError):
 
 
 @dataclass(frozen=True)
+class Course:
+    """The stops a shape passes and, where known, the stop the tram comes from before the first or goes on to after the
+    last: they tell which of several tracks it is on there."""
+
+    stop_ids: tuple[str, ...]
+    comes_from: str | None = None
+    goes_on_to: str | None = None
+
+
+@dataclass(frozen=True)
 class Shape:
     shape_id: str
     points: list[ShapePoint]
@@ -103,12 +113,16 @@ class ShapeBuilder:
         self.tracks_as_of = tracks_as_of
         # The hops of the shapes built that got a straight line, as OSM's tracks don't connect their stops.
         self.straight_hops: set[tuple[str, str]] = set()
+        self._ways: dict[tuple[str, str], list[tuple[float, float]]] = {}
         self._osm_tracks: networkx.Graph | None = None
         self._osm_turns: networkx.DiGraph | None = None
         self._osm_stretches = _StretchIndex(())
 
-    def build(self, stop_sequences: list[tuple[str, ...]], shape_id_prefix: str) -> dict[tuple[str, ...], Shape]:
-        hops = {hop for sequence in stop_sequences for hop in zip(sequence, sequence[1:], strict=False)}
+    def build(self, courses: Iterable[Course], shape_id_prefix: str) -> dict[Course, Shape]:
+        courses = sorted(
+            set(courses), key=lambda course: (course.stop_ids, course.comes_from or "", course.goes_on_to or "")
+        )
+        hops = {hop for course in courses for hop in itertools.pairwise(course.stop_ids)}
         templates = self._hop_templates(hops - self.hints.keys())
         feed_shapes = self.archive.shapes({shape_id for shape_id, _, _ in templates.values()})
         hinted = hops & self.hints.keys()
@@ -127,21 +141,75 @@ class ShapeBuilder:
                 pieces[hop] = self._with_stops_beside_track(_slice(feed_shapes[shape_id], start, end))
                 sources["feed"] += 1
             else:
-                start, end = self._location(hop[0]), self._location(hop[1])
-                route = self._track_route(start, end)
-                pieces[hop] = _through(start, route, end)
+                route = self.way(*hop)
+                pieces[hop] = _through(self._location(hop[0]), route, self._location(hop[1]))
                 sources["OSM" if route else "straight line"] += 1
                 if not route:
                     self.straight_hops.add(hop)
 
         logger.info("Shape hops: %s", ", ".join(f"{count} from {source}" for source, count in sources.items()))
 
-        shapes = {}
-        for sequence in sorted(set(stop_sequences)):
-            digest = hashlib.sha1("-".join(sequence).encode()).hexdigest()[:12]
-            shapes[sequence] = _joined(f"{shape_id_prefix}{digest}", sequence, pieces, self.stops)
+        return {course: self._shape(course, pieces, shape_id_prefix) for course in courses}
 
-        return shapes
+    def way(self, from_id: str, to_id: str) -> list[tuple[float, float]]:
+        """The track points of a tram's way between two stops over OSM's tracks; empty where they don't connect them."""
+        ends = (from_id, to_id)
+        if ends not in self._ways:
+            self._ways[ends] = self._track_route(self._location(from_id), self._location(to_id))
+
+        return self._ways[ends]
+
+    def metres_off(self, way: list[tuple[float, float]], stop_id: str) -> float:
+        """How far a stop is from a way over the tracks."""
+        return _nearest_place(way, self._location(stop_id))[2]
+
+    def _shape(self, course: Course, pieces: Mapping[tuple[str, str], list], shape_id_prefix: str) -> Shape:
+        """The shape is named after its stops and, where it ends on another track than it would without the stop
+        beyond, after that stop too."""
+        hops = list(itertools.pairwise(course.stop_ids))
+        drawn = [pieces[hop] for hop in hops]
+        name = "-".join(course.stop_ids)
+        if course.comes_from is not None:
+            piece = self._piece_on_track_from(course.comes_from, *hops[0])
+            if piece is not None:
+                drawn[0] = piece
+                name = f"{course.comes_from}>{name}"
+        if course.goes_on_to is not None:
+            piece = self._piece_on_track_to(*hops[-1], course.goes_on_to)
+            if piece is not None:
+                drawn[-1] = piece
+                name = f"{name}>{course.goes_on_to}"
+
+        digest = hashlib.sha1(name.encode()).hexdigest()[:12]
+
+        return _joined(f"{shape_id_prefix}{digest}", self._location(course.stop_ids[0]), drawn)
+
+    def _piece_on_track_to(self, from_id: str, last_id: str, beyond_id: str) -> list[tuple[float, float]] | None:
+        """The last hop of a shape along the way to the stop beyond, as far as the last stop; None where that is the
+        track the hop takes anyway, or its tracks are chosen."""
+        way = self.way(from_id, beyond_id)
+        if (from_id, last_id) in self.hints or not way:
+            return None
+
+        index, place, _ = _nearest_place(way, self._location(last_id))
+        as_far = [*way[: index + 1], place]
+        if _same_track(as_far, self.way(from_id, last_id)):
+            return None
+
+        return _through(self._location(from_id), as_far, self._location(last_id))
+
+    def _piece_on_track_from(self, beyond_id: str, first_id: str, to_id: str) -> list[tuple[float, float]] | None:
+        """The first hop of a shape along the way from the stop before it, from the first stop on."""
+        way = self.way(beyond_id, to_id)
+        if (first_id, to_id) in self.hints or not way:
+            return None
+
+        index, place, _ = _nearest_place(way, self._location(first_id))
+        from_there = [place, *way[index + 1 :]]
+        if _same_track(from_there, self.way(first_id, to_id)):
+            return None
+
+        return _through(self._location(first_id), from_there, self._location(to_id))
 
     def _hop_templates(self, hops: set[tuple[str, str]]) -> dict[tuple[str, str], tuple[str, float, float]]:
         """For each hop, a regular trip that runs it: its shape and the distances of the hop's two stops."""
@@ -372,6 +440,35 @@ def _through(
     return [*piece, end]
 
 
+def _nearest_place(
+    way: list[tuple[float, float]], point: tuple[float, float]
+) -> tuple[int, tuple[float, float], float]:
+    """The place on a way nearest a point: the index of the way's point before it, where it is, and the metres to it."""
+    places = []
+    for index, (a, b) in enumerate(itertools.pairwise(way)):
+        if a == b:
+            continue
+
+        share, metres_off = _place_on(point, a, b)
+        places.append((metres_off, index, _along(a, b, share)))
+
+    if not places:
+        return 0, way[0], metres_between(*way[0], *point)
+
+    metres_off, index, place = min(places)
+
+    return index, place, metres_off
+
+
+def _same_track(one: list[tuple[float, float]], other: list[tuple[float, float]]) -> bool:
+    """Whether two ways run along the same track from end to end."""
+    return (
+        bool(one and other)
+        and all(_nearest_place(other, point)[2] <= ON_TRACK_METRES for point in one)
+        and all(_nearest_place(one, point)[2] <= ON_TRACK_METRES for point in other)
+    )
+
+
 def _coincide(a: tuple[float, float], b: tuple[float, float]) -> bool:
     return metres_between(*a, *b) < JOINT_SPACING_METRES
 
@@ -404,14 +501,13 @@ def _point_at(points: list[ShapePoint], distance: float) -> tuple[float, float]:
     return (closest.lat, closest.lon)
 
 
-def _joined(shape_id: str, sequence: tuple[str, ...], pieces: dict, stops: dict[str, Stop]) -> Shape:
-    first = stops[sequence[0]]
-    coordinates = [(first.lat, first.lon)]
+def _joined(shape_id: str, start: tuple[float, float], pieces: list[list[tuple[float, float]]]) -> Shape:
+    coordinates = [start]
     stop_distances = [0.0]
     travelled = 0.0
 
-    for hop in zip(sequence, sequence[1:], strict=False):
-        for index, point in enumerate(pieces[hop][1:]):
+    for piece in pieces:
+        for index, point in enumerate(piece[1:]):
             metres = metres_between(*coordinates[-1], *point)
             # Where two pieces meet, the new one may start on the old one's last point. Points the operator's own
             # shape repeats are kept as they are.
