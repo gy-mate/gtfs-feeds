@@ -1799,6 +1799,20 @@
   stops:
     - "066459" # Etele út / Fehérvári út
 
+# Etele út / Fehérvári út → Budafok kocsiszín, after that turnaround: past 066459 again and straight on, as all 9 recorded
+# trams ran (10–14 December); F02010 is the platform of the lines along Fehérvári út.
+- from: "063541"
+  to: "003107"
+  stops:
+    - "066459" # Etele út / Fehérvári út
+    - "F02240" # Kalotaszeg utca
+    - "F02013" # Andor utca
+    - "F02016" # Albertfalva kitérő
+    - "F02020" # Albertfalva utca
+    - "F02025" # Fonyód utca
+    - "F02031" # Budafok kocsiszín
+    - "091799" # Budafok kocsiszín
+
 # Length review L08 (your pick; Útv. vez. TJ46: 2,459 m): Ferencváros kocsiszín → Haller utca / Soroksári út, via Mester
 # utca and Vágóhíd utca, ending at F01384, where line 24's short trips end; 011491 is line 23's and 24's turning point.
 - from: "003115"
