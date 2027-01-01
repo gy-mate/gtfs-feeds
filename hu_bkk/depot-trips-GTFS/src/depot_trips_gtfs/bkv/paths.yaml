@@ -711,18 +711,19 @@
 
 # Platform choices where a path passes two platforms of one stop in a row.
 
-# 4-6 Hungária kocsiszín → Blaha Lujza tér M (Népszínház utca): ends where the 28/37 trips let passengers off,
-# not at the 4-6 departure platform F01297 the sheet names.
+# 4-6 Hungária kocsiszín → Blaha Lujza tér M (Népszínház utca): waits at F01184, then takes the siding past it, as 47 of
+# 56 recorded trams did; none came by F01215, line 37's platform. Ends at F01297, the sheet's platform, on the track that
+# leads on to the körút (10–15 December recordings).
 - from: "003114"
   to: "F01297"
   stops:
     - "009644" # Hungária kocsiszín (kapu)
     - "F01278" # Asztalos Sándor út
     - "F01280" # Salgótarjáni utca, temető
-    - "F01215" # Magdolna utca
+    - "F01184" # Magdolna utca
     - "F01331" # Teleki László tér
     - "F01301" # II. János Pál pápa tér M
-    - "009753" # Blaha Lujza tér M (Népszínház utca)
+    - "F01297" # Blaha Lujza tér M (Népszínház utca)
 
 # 51A Orczy tér → Mester utca / Ferenc körút: turning from Haller utca onto Mester utca passes no Haller utca /
 # Mester utca platform.

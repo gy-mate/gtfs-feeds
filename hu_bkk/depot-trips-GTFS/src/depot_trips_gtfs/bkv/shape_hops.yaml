@@ -54,6 +54,13 @@
   via:
   - element: way/795822179
   - element: way/58507830
+- note: 'Magdolna utca → Teleki László tér, for line 4/6 pull-outs: over the siding, where they wait (47 of 56 recorded ones), not
+    along line 37''s track past F01215.'
+  from: F01184
+  to: F01331
+  chosen: 2027-01-01T20:30:52+01:00
+  via:
+  - element: way/95275874
 - note: 'Straight-line hops H01: Széll Kálmán tér M → Nyúl utca, along the tracks all 26 recorded depot moves ran.'
   from: F02476
   to: F00425
