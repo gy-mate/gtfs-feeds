@@ -62,8 +62,12 @@ class PassedStopsStore(Protocol):
         """The stops the runs whose last stop is chosen live really ended at: (day, trip_id) → stop_id."""
         ...
 
+    def shown_last_stops(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], str]:
+        """The stops shown last for such runs that ended before their vehicle was seen there, likewise."""
+        ...
+
     def record(self, stops: Sequence[PassedStop]) -> None:
-        """Keeps the stops' first measurement, and the stop really used once it is known."""
+        """Keeps the stops' first measurement, and the stop shown last and the one really used, once they are known."""
         ...
 
 
@@ -117,6 +121,8 @@ class FeedState:
         self.passed: dict[tuple[datetime.date, str], dict[int, int]] = {}
         # Of the same days, the stops the runs whose last stop is chosen live really ended at.
         self.used_last_stops: dict[tuple[datetime.date, str], str] = {}
+        # And those the updates showed last; the store has them for the runs that ended before their tram was seen.
+        self.shown_last_stops: dict[tuple[datetime.date, str], str] = {}
         self.feed = b""
         self.feed_text = ""
         self.updated = 0.0
@@ -155,7 +161,10 @@ class FeedState:
 
         operator = read_operator_feeds(trip_updates, vehicle_positions, futar_vehicles or ())
         assert self.predictor is not None
-        refresh = self.predictor.trip_updates(operator, int(time.time()), self.passed, self.used_last_stops)
+        refresh = self.predictor.trip_updates(
+            operator, int(time.time()), self.passed, self.used_last_stops, self.shown_last_stops
+        )
+        self.shown_last_stops |= refresh.shown_last_stops
         for stop in refresh.newly_passed:
             run = (stop.service_date, stop.trip_id)
             self.passed.setdefault(run, {})[stop.stop_index] = stop.passed_at
@@ -261,7 +270,8 @@ class FeedState:
             next_trips = self.config.chain_source.next_trips(today - one_day, today + one_day)
             store = self.config.passed_stops
             stored = store.load(today - one_day, today) if store is not None else {}
-            stored_last_stops = store.used_last_stops(today - one_day, today) if store is not None else {}
+            stored_used = store.used_last_stops(today - one_day, today) if store is not None else {}
+            stored_shown = store.shown_last_stops(today - one_day, today) if store is not None else {}
         except Exception:
             if self.predictor is None:
                 raise
@@ -275,14 +285,19 @@ class FeedState:
 
         # Only yesterday's and today's runs are predicted or listed: older days are forgotten. What the store holds
         # joins what this process measured; a stop's first time stands.
-        self.passed = {key: stops for key, stops in self.passed.items() if key[0] >= today - one_day}
+        self.passed = _from_day(self.passed, today - one_day)
         for key, stops in stored.items():
             self.passed[key] = {**stops, **self.passed.get(key, {})}
-        measured_last_stops = {key: stop for key, stop in self.used_last_stops.items() if key[0] >= today - one_day}
-        self.used_last_stops = stored_last_stops | measured_last_stops
+        self.used_last_stops = stored_used | _from_day(self.used_last_stops, today - one_day)
+        self.shown_last_stops = stored_shown | _from_day(self.shown_last_stops, today - one_day)
         self.predictor = Predictor(chains, self.config.timezone, next_trips, self.config.last_stop_choices)
         self.index_version = version
         logger.info("Loaded the depot trips' chains %s (%d chains)", version[0], len(chains))
+
+
+def _from_day[T](runs: dict[tuple[datetime.date, str], T], first: datetime.date) -> dict[tuple[datetime.date, str], T]:
+    """What is kept of the runs of the service days from `first` on."""
+    return {run: kept for run, kept in runs.items() if run[0] >= first}
 
 
 def create_app(config: RealtimeConfig) -> Starlette:

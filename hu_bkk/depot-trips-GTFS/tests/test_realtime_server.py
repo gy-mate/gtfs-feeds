@@ -84,6 +84,9 @@ class Store:
     def used_last_stops(self, first: datetime.date, last: datetime.date) -> dict:
         return self.last_stops
 
+    def shown_last_stops(self, first: datetime.date, last: datetime.date) -> dict:
+        return self.last_stops
+
     def record(self, stops) -> None:
         self.recorded += stops
 
@@ -110,11 +113,14 @@ def test_last_stops_from_the_store_join_those_seen_here_and_old_days_go() -> Non
     state = FeedState(
         RealtimeConfig("http://tu", "http://vp", Source(), ("/feed",), "Europe/Budapest", passed_stops=store)
     )
-    state.used_last_stops = {(day, "BOTH"): "F00568", (day - datetime.timedelta(days=2), "OLD"): "F00568"}
+    seen_here = {(day, "BOTH"): "F00568", (day - datetime.timedelta(days=2), "OLD"): "F00568"}
+    state.used_last_stops, state.shown_last_stops = dict(seen_here), dict(seen_here)
 
     state._reload_index_if_changed()
 
-    assert state.used_last_stops == {(day, "STORED"): "F00568", (day, "BOTH"): "F00568"}
+    joined = {(day, "STORED"): "F00568", (day, "BOTH"): "F00568"}
+    assert state.used_last_stops == joined
+    assert state.shown_last_stops == joined
 
 
 def feeds(failing: set[str]) -> httpx.AsyncClient:

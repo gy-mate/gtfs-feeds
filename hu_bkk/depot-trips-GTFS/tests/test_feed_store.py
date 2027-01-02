@@ -286,6 +286,22 @@ def test_the_last_stop_really_used_is_kept_once_it_is_known(postgres_engine: Eng
     assert store.load(day, day) == {(day, "RUN"): {6: first, 7: first}}
 
 
+def test_the_last_stop_shown_is_kept_beside_the_one_used(postgres_engine: Engine) -> None:
+    upgrade(postgres_engine)
+    store = DatabasePassedStops(postgres_engine)
+    day, ended = datetime.date(2027, 1, 2), 1_798_862_760
+
+    store.record([PassedStop(day, "RUN", 7, ended, shown_stop_id="F00568")])
+    assert store.shown_last_stops(day, day) == {(day, "RUN"): "F00568"}
+    assert store.used_last_stops(day, day) == {}
+
+    # Its tram is named late.
+    store.record([PassedStop(day, "RUN", 7, ended, "082201")])
+
+    assert store.shown_last_stops(day, day) == {(day, "RUN"): "F00568"}
+    assert store.used_last_stops(day, day) == {(day, "RUN"): "082201"}
+
+
 def test_next_trips_belong_to_their_day(postgres_engine: Engine) -> None:
     day, other_day = datetime.date(2026, 12, 12), datetime.date(2026, 12, 13)
     trip = NextTrip("D2632248", "D2632291", 7 * 3600 + 14 * 60)

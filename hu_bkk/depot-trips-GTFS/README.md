@@ -87,6 +87,8 @@ them every 5 s:
    `gtfs_schedule.next_trips`, and BKK's TripUpdates when that trip is expected to start. After its block's last trip,
    the tram leaves on its pull-in.
 2. Once BKK names the pull-out's own tram, the last stop is the one it stands at, and stays so.
+3. Where BKK names it only after its regular trip's departure, or never, the last stop shown until then stays. A tram
+   named late still overrules that while it stands there.
 
 The update gives the changed stop as `assigned_stop_id`. Without a predicted time, it holds only that stop, marked
 `NO_DATA`. Trams still on their way to the terminus don't count, as nothing tells which track they will take, and
@@ -386,9 +388,9 @@ psql "postgresql://$POSTGRES_USER@$TF_VAR_hostname:5432/$POSTGRES_DB"
 It holds four schemas:
 - `gtfs_schedule`: the depot feed, one service day at a time, and the views the zip and the realtime feed are made
   from;
-- `gtfs_realtime`: when the realtime feed's vehicles passed their runs' stops, and which last stop they used. The
-  `depot-trips-gtfs-prune-passed-stops` CronJob deletes those of service days more than two days old every night at
-  03:23, after the backup; the realtime server uses yesterday's and today's;
+- `gtfs_realtime`: when the realtime feed's vehicles passed their runs' stops, and which last stop they used or the
+  feed showed. The `depot-trips-gtfs-prune-passed-stops` CronJob deletes those of service days more than two days old
+  every night at 03:23, after the backup; the realtime server uses yesterday's and today's;
 - `mail`: the FOI requests and the mail they received;
 - `public`: the error episodes.
 

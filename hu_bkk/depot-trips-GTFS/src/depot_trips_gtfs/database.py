@@ -308,6 +308,8 @@ class RealtimePassedStop(Base):
     passed_at: Mapped[datetime.datetime]
     # For a last stop chosen live, the stop the vehicle really stood at, once known.
     used_stop_id: Mapped[str | None]
+    # For one whose vehicle wasn't seen there by the run's end, the stop the updates showed last.
+    shown_stop_id: Mapped[str | None]
 
 
 def engine_from_environment() -> Engine | None:

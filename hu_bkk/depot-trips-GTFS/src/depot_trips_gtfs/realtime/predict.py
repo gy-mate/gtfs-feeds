@@ -21,13 +21,14 @@ pull-out's update assigns the other stop.
 The next trip is known from the operator's Schedule feed as soon as a tram arrives (NextTrip), its departure from the
 TripUpdates, or the timetable where they lack it. Trams still on their way there aren't counted, as nothing tells which
 track they take, nor those that had no trip yet, as they may be the pull-out's own. Once the pull-out's own vehicle is
-named and stands at the terminus, its last stop is the one it stands at, for good.
+named and stands at the terminus, its last stop is the one it stands at, for good. Where the operator names it only after
+its regular trip's departure, or never, the pull-out keeps the stop shown last until then.
 """
 
 import datetime
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from zoneinfo import ZoneInfo
 
 from google.transit import gtfs_realtime_pb2
@@ -46,8 +47,8 @@ EARLY_START_SECONDS = 30 * 60
 
 # When a run's tram passed each of its stops, by (service date, trip_id): stop index → Unix time.
 type PassedTimes = Mapping[tuple[datetime.date, str], Mapping[int, int]]
-# The stop a run's tram really ended at, by (service date, trip_id), where the run's last stop is chosen live.
-type UsedLastStops = Mapping[tuple[datetime.date, str], str]
+# Where runs whose last stop is chosen live end, by (service date, trip_id): a stop_id.
+type LastStops = Mapping[tuple[datetime.date, str], str]
 
 
 @dataclass(frozen=True)
@@ -152,6 +153,8 @@ class PassedStop:
     passed_at: int
     # For a last stop chosen live, the stop the vehicle really stood at, once known.
     used_stop_id: str | None = None
+    # For one whose vehicle wasn't seen there by the run's end, the stop the updates showed last.
+    shown_stop_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -160,6 +163,8 @@ class Refresh:
 
     message: gtfs_realtime_pb2.FeedMessage
     newly_passed: list[PassedStop] = field(default_factory=list)
+    # The last stops shown now for the runs not yet over whose last stop is chosen live.
+    shown_last_stops: dict[tuple[datetime.date, str], str] = field(default_factory=dict)
 
 
 def read_operator_feeds(
@@ -237,13 +242,16 @@ class Predictor:
         operator: OperatorFeeds,
         now: int,
         passed: PassedTimes | None = None,
-        used_last_stops: UsedLastStops | None = None,
+        used_last_stops: LastStops | None = None,
+        shown_last_stops: LastStops | None = None,
     ) -> Refresh:
         """The TripUpdates at `now`: the predicted chains' trips, with the stops they passed, and the trips finished
         within FINISHED_RUN_SECONDS. `passed` holds the stops already known to be passed, `used_last_stops` the last
-        stops known to be really used."""
+        stops known to be really used, and `shown_last_stops` those the earlier refreshes showed last."""
         passed = passed or {}
         used_last_stops = used_last_stops or {}
+        shown_last_stops = shown_last_stops or {}
+        shown_now = {}
         occupied_until = {
             stop_id: self._occupied_until(choice, operator, now) for stop_id, choice in self.last_stop_choices.items()
         }
@@ -272,20 +280,30 @@ class Predictor:
                     passed_now.append(end)
 
             final = chain.trips[-1]
-            last_stop_id = used_last_stops.get((date, final.trip_id))
+            run = (date, final.trip_id)
+            end_place = (final.trip_id, _end_index(final))
+            last_stop_id = used_last_stops.get(run)
             choice = self._last_stop_choice(chain)
-            if choice is not None and last_stop_id is None and predicted:
-                used = _used_last_stop(chain, choice, date, midnight, operator, known, now)
+            if choice is not None and last_stop_id is None:
+                used = _used_last_stop(chain, choice, date, midnight, operator, known, now) if predicted else None
                 if used is not None:
                     last_stop_id = used.used_stop_id
                     known[used.trip_id][used.stop_index] = used.passed_at
                     # It may have been passed now too, without the stop used.
-                    place = (used.trip_id, used.stop_index)
-                    passed_now = [stop for stop in passed_now if (stop.trip_id, stop.stop_index) != place] + [used]
-                elif not _over(chain, known):
+                    passed_now = [stop for stop in passed_now if (stop.trip_id, stop.stop_index) != end_place] + [used]
+                elif _over(chain, known):
+                    last_stop_id = shown_last_stops.get(run)
+                    passed_now = [
+                        replace(stop, shown_stop_id=last_stop_id)
+                        if (stop.trip_id, stop.stop_index) == end_place
+                        else stop
+                        for stop in passed_now
+                    ]
+                elif predicted:
                     arrival = midnight + final.stops[-1].seconds + (prediction.delays[-1] if prediction else 0)
-                    if _occupied_at(arrival, chain, operator, occupied_until[choice.usual.stop_id], now):
-                        last_stop_id = choice.other.stop_id
+                    occupied = _occupied_at(arrival, chain, operator, occupied_until[choice.usual.stop_id], now)
+                    last_stop_id = choice.other.stop_id if occupied else choice.usual.stop_id
+                    shown_now[run] = last_stop_id
 
             newly_passed += passed_now
             for index, trip in enumerate(chain.trips):
@@ -303,7 +321,7 @@ class Predictor:
                     now,
                 )
 
-        return Refresh(message, newly_passed)
+        return Refresh(message, newly_passed, shown_now)
 
     def _last_stop_choice(self, chain: IndexChain) -> LastStopChoice | None:
         """The two stops the chain may end at, for a pull-out whose last stop is chosen live."""
@@ -421,12 +439,17 @@ def _used_last_stop(
     known: Mapping[str, Mapping[int, int]],
     now: int,
 ) -> PassedStop | None:
-    """A pull-out's last stop, passed, with the stop its own vehicle is at, from when the run may start until its
-    regular trip leaves. Being there ends the run, even where the vehicle rolls on at once."""
+    """A pull-out's last stop, passed, with the stop its own vehicle is at, from when the run may start. Being there
+    ends the run, even where the vehicle rolls on at once. After its regular trip's departure, which passes without a
+    vehicle too, it counts only while it stands there: once it leaves, its way goes along the other stop's track."""
     vehicle = _own_vehicle(chain, operator)
-    if vehicle is None or chain.link is None or chain.link.trip_id in operator.departed:
+    if vehicle is None or chain.link is None:
         return None
     if now < midnight + chain.trips[0].stops[0].seconds - EARLY_START_SECONDS:
+        return None
+
+    waiting = bool(vehicle.stopped_at) and vehicle.trip_id in ("", chain.link.trip_id)
+    if chain.link.trip_id in operator.departed and not waiting:
         return None
 
     stop_id = choice.stop_at(vehicle.lat, vehicle.lon)

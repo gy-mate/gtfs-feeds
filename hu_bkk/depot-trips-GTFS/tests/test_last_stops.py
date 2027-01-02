@@ -244,6 +244,73 @@ def test_a_finished_run_keeps_the_stop_it_used() -> None:
     assert refresh.newly_passed == []
 
 
+def after_the_departure(clock: str, shown: dict, passed: dict, *vehicles: OperatorVehicle, named: str = "") -> Refresh:
+    """A refresh after the regular trip's departure at 7:16, for which BKK names the vehicle `named`, or none."""
+    feeds = OperatorFeeds(
+        last_stop_arrival={},
+        vehicle_of_trip={"REGULAR": named} if named else {},
+        vehicles={vehicle.vehicle_id: vehicle for vehicle in vehicles},
+        departed={"REGULAR": at("7:16")},
+    )
+    predictor = Predictor([PULL_OUT], "Europe/Budapest", NEXT_TRIPS, [TERMINUS])
+
+    return predictor.trip_updates(feeds, at(clock), passed, shown_last_stops=shown)
+
+
+ENDED_AT_THE_DEPARTURE = {(DAY, "DEPOT"): {2: at("7:16")}}
+
+
+def test_a_run_whose_tram_is_never_named_keeps_the_stop_shown_last() -> None:
+    """On 2 January 2027, BKK still hadn't named line 41's 4730, at F00568, when its 5:06 trip should have left."""
+    staying = {"NEXT": at("7:30")}
+    before = refreshed("7:15", tram("ARRIVING"), first_departure=staying)
+    assert before.shown_last_stops == {(DAY, "DEPOT"): "OTHER"}
+
+    at_the_departure = after_the_departure("7:16", before.shown_last_stops, {}, tram(""))
+
+    assert last_stop(at_the_departure) == "OTHER"
+    assert at_the_departure.newly_passed == [PassedStop(DAY, "DEPOT", 2, at("7:16"), shown_stop_id="OTHER")]
+    # Nothing is shown anew for a run that is over: what was kept stands, hours later too.
+    assert at_the_departure.shown_last_stops == {}
+    for clock in ("7:17", "11:00"):
+        assert last_stop(after_the_departure(clock, before.shown_last_stops, ENDED_AT_THE_DEPARTURE)) == "OTHER"
+
+
+def test_the_stop_shown_follows_the_trams_until_the_run_ends() -> None:
+    occupied, free = refreshed("7:02", tram("ARRIVING")), refreshed("7:03")
+
+    shown = occupied.shown_last_stops | free.shown_last_stops
+
+    assert shown == {(DAY, "DEPOT"): "USUAL"}
+    assert last_stop(after_the_departure("7:16", shown, {})) == "USUAL"
+
+
+def test_a_tram_named_after_the_departure_overrules_the_stop_shown() -> None:
+    shown = {(DAY, "DEPOT"): "OTHER"}
+    standing = tram("REGULAR", lat=47.52, vehicle_id="4730", stopped_at="OTHER")
+
+    refresh = after_the_departure("7:18", shown, ENDED_AT_THE_DEPARTURE, standing, named="4730")
+
+    assert last_stop(refresh) == "USUAL"
+    assert refresh.newly_passed == [PassedStop(DAY, "DEPOT", 2, at("7:16"), "USUAL")]
+
+
+@pytest.mark.parametrize(
+    "vehicle",
+    [
+        pytest.param(tram("REGULAR", lat=47.52, vehicle_id="4730"), id="leaving, perhaps along the other stop's track"),
+        pytest.param(tram("LATER", lat=47.52, vehicle_id="4730", stopped_at="OTHER"), id="back with a later trip"),
+    ],
+)
+def test_after_the_departure_only_a_tram_still_waiting_counts(vehicle: OperatorVehicle) -> None:
+    shown = {(DAY, "DEPOT"): "OTHER"}
+
+    refresh = after_the_departure("7:18", shown, ENDED_AT_THE_DEPARTURE, vehicle, named="4730")
+
+    assert last_stop(refresh) == "OTHER"
+    assert refresh.newly_passed == []
+
+
 def test_other_runs_to_the_stop_keep_it() -> None:
     # Only pull-outs end there to wait for a regular trip.
     chain = IndexChain("S", PULL_OUT.dates, "FG", "3410", None, PULL_OUT.trips)

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import Engine, and_, delete, func, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as upsert
+from sqlalchemy.orm import InstrumentedAttribute
 
 from depot_trips_gtfs.bkv.open_paths import OpenPath
 from depot_trips_gtfs.bkv.schedule import ChainOnService, RunTrip, clock_digits, trip_suffix
@@ -272,15 +273,24 @@ class DatabasePassedStops:
 
     def used_last_stops(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], str]:
         """The stops the runs whose last stop is chosen live really ended at: (day, trip_id) → stop_id."""
-        query = select(
-            RealtimePassedStop.service_date, RealtimePassedStop.trip_id, RealtimePassedStop.used_stop_id
-        ).where(RealtimePassedStop.service_date.between(first, last), RealtimePassedStop.used_stop_id.is_not(None))
+        return self._last_stops(RealtimePassedStop.used_stop_id, first, last)
+
+    def shown_last_stops(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], str]:
+        """The stops shown last for such runs that ended before their vehicle was seen there, likewise."""
+        return self._last_stops(RealtimePassedStop.shown_stop_id, first, last)
+
+    def _last_stops(
+        self, column: InstrumentedAttribute[str | None], first: datetime.date, last: datetime.date
+    ) -> dict[tuple[datetime.date, str], str]:
+        query = select(RealtimePassedStop.service_date, RealtimePassedStop.trip_id, column.label("stop_id")).where(
+            RealtimePassedStop.service_date.between(first, last), column.is_not(None)
+        )
         with self.engine.connect() as connection:
-            return {(row.service_date, row.trip_id): row.used_stop_id for row in connection.execute(query)}
+            return {(row.service_date, row.trip_id): row.stop_id for row in connection.execute(query)}
 
     def record(self, stops: Sequence[PassedStop]) -> None:
-        """Keeps the stops' first measurement: a stop recorded already keeps its time, and the stop really used, which
-        may become known later."""
+        """Keeps the stops' first measurement: a stop recorded already keeps its time, and its first stop used and shown,
+        which may come later."""
         if not stops:
             return
 
@@ -291,17 +301,19 @@ class DatabasePassedStops:
                 "stop_index": stop.stop_index,
                 "passed_at": datetime.datetime.fromtimestamp(stop.passed_at, datetime.UTC),
                 "used_stop_id": stop.used_stop_id,
+                "shown_stop_id": stop.shown_stop_id,
             }
             for stop in stops
         ]
         statement = upsert(RealtimePassedStop).values(rows)
-        newly_used = statement.excluded.used_stop_id
+        first_known = {
+            column.name: func.coalesce(column, statement.excluded[column.name])
+            for column in (RealtimePassedStop.used_stop_id, RealtimePassedStop.shown_stop_id)
+        }
         with self.engine.begin() as connection:
             connection.execute(
                 statement.on_conflict_do_update(
-                    index_elements=["service_date", "trip_id", "stop_index"],
-                    set_={"used_stop_id": newly_used},
-                    where=and_(RealtimePassedStop.used_stop_id.is_(None), newly_used.is_not(None)),
+                    index_elements=["service_date", "trip_id", "stop_index"], set_=first_known
                 )
             )
 
