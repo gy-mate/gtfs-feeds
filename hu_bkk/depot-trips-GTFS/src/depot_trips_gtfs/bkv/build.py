@@ -28,10 +28,11 @@ import httpx
 
 from depot_trips_gtfs.bkv.depots import resolve_depot_stops, stop_rows, tram_network
 from depot_trips_gtfs.bkv.feed_store import BkkRows, FeedStore, ProcessedDay, SheetSource, content_sha256
+from depot_trips_gtfs.bkv.last_stops import LAST_STOP_CHOICES
 from depot_trips_gtfs.bkv.on_tracks import TrackFitter
 from depot_trips_gtfs.bkv.open_paths import open_paths, report_open_paths
 from depot_trips_gtfs.bkv.path_overrides import PATHS_FILE, load_shape_hops
-from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, run_ends
+from depot_trips_gtfs.bkv.schedule import ChainOnService, chains_on_services, next_trips, run_ends
 from depot_trips_gtfs.bkv.sheet import read_sheet
 from depot_trips_gtfs.database import BuiltDay, engine_from_environment, upgrade
 from depot_trips_gtfs.feed_checks import feed_errors
@@ -266,12 +267,13 @@ def process(
             ", ".join(f"{network.stops[gate].name} {metres:.0f} m" for gate, metres in sorted(allowances.items())),
         )
 
+    # BKK's trips end at either stop of these termini, whichever its feed names.
+    chosen_stops = {stop.stop_id for choice in LAST_STOP_CHOICES for stop in (choice.usual, choice.other)}
     days = []
     for source, sheet in sheets:
-        chains = chains_on_services(
-            sheet, feed, network, finder, depot_stops.publishing_rules, services_by_day[source.day]
-        )
-        days.append(ProcessedDay(source, chains))
+        running = services_by_day[source.day]
+        chains = chains_on_services(sheet, feed, network, finder, depot_stops.publishing_rules, running)
+        days.append(ProcessedDay(source, chains, next_trips=next_trips(feed, running, chosen_stops)))
         logger.info("Processed %s: %d chains", source.day, len(chains))
 
     tracks_as_of = min(feed_start(days, stored_departures) or now, now)

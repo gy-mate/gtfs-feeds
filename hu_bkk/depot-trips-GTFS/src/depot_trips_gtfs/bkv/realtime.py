@@ -6,6 +6,7 @@ import os
 from zoneinfo import ZoneInfo
 
 from depot_trips_gtfs.bkv.feed_store import DatabaseChainSource, DatabasePassedStops
+from depot_trips_gtfs.bkv.last_stops import LAST_STOP_CHOICES
 from depot_trips_gtfs.database import engine_from_environment, upgrade
 from depot_trips_gtfs.realtime.server import RealtimeConfig
 
@@ -38,6 +39,7 @@ def realtime_config() -> RealtimeConfig:
         passed_stops=DatabasePassedStops(engine),
         futar_vehicles_url=os.environ["FUTAR_VEHICLES_URL"],
         futar_key=key,
+        last_stop_choices=LAST_STOP_CHOICES,
     )
 
 

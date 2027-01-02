@@ -20,7 +20,15 @@ from starlette.routing import Route
 
 from depot_trips_gtfs.outage import FeedDownError, problem_of
 from depot_trips_gtfs.realtime.futar import FutarError, FutarVehicles
-from depot_trips_gtfs.realtime.predict import IndexChain, OperatorVehicle, PassedStop, Predictor, read_operator_feeds
+from depot_trips_gtfs.realtime.geometry import LastStopChoice
+from depot_trips_gtfs.realtime.predict import (
+    IndexChain,
+    NextTrip,
+    OperatorVehicle,
+    PassedStop,
+    Predictor,
+    read_operator_feeds,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,14 +47,23 @@ class ChainSource(Protocol):
         """The chains of the service days from first to last."""
         ...
 
+    def next_trips(self, first: datetime.date, last: datetime.date) -> dict[datetime.date, list[NextTrip]]:
+        """What the trams go on with after the operator's trips to the termini whose last stop is chosen live, on the
+        service days from first to last."""
+        ...
+
 
 class PassedStopsStore(Protocol):
     def load(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], dict[int, int]]:
         """The passed stops of the service days from first to last: (day, trip_id) → stop index → Unix time."""
         ...
 
+    def used_last_stops(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], str]:
+        """The stops the runs whose last stop is chosen live really ended at: (day, trip_id) → stop_id."""
+        ...
+
     def record(self, stops: Sequence[PassedStop]) -> None:
-        """Keeps the stops' first measurement."""
+        """Keeps the stops' first measurement, and the stop really used once it is known."""
         ...
 
 
@@ -64,6 +81,8 @@ class RealtimeConfig:
     # Futár's vehicles-for-location and the key to read it with; without them, VehiclePositions alone places vehicles.
     futar_vehicles_url: str | None = None
     futar_key: str | None = None
+    # The termini whose stop is chosen by where the trams there stand.
+    last_stop_choices: tuple[LastStopChoice, ...] = ()
 
 
 class OperatorFeedsDownError(FeedDownError):
@@ -96,6 +115,8 @@ class FeedState:
         self.index_checked = 0.0
         # Yesterday's and today's passed stops; the store's older days are pruned by `BKV prune-passed-stops`.
         self.passed: dict[tuple[datetime.date, str], dict[int, int]] = {}
+        # Of the same days, the stops the runs whose last stop is chosen live really ended at.
+        self.used_last_stops: dict[tuple[datetime.date, str], str] = {}
         self.feed = b""
         self.feed_text = ""
         self.updated = 0.0
@@ -134,9 +155,12 @@ class FeedState:
 
         operator = read_operator_feeds(trip_updates, vehicle_positions, futar_vehicles or ())
         assert self.predictor is not None
-        refresh = self.predictor.trip_updates(operator, int(time.time()), self.passed)
+        refresh = self.predictor.trip_updates(operator, int(time.time()), self.passed, self.used_last_stops)
         for stop in refresh.newly_passed:
-            self.passed.setdefault((stop.service_date, stop.trip_id), {})[stop.stop_index] = stop.passed_at
+            run = (stop.service_date, stop.trip_id)
+            self.passed.setdefault(run, {})[stop.stop_index] = stop.passed_at
+            if stop.used_stop_id is not None:
+                self.used_last_stops[run] = stop.used_stop_id
         await asyncio.to_thread(self._keep_passed_stops, refresh.newly_passed)
 
         self.feed = refresh.message.SerializeToString()
@@ -234,8 +258,10 @@ class FeedState:
 
             one_day = datetime.timedelta(days=1)
             chains = self.config.chain_source.chains(today - one_day, today + one_day)
+            next_trips = self.config.chain_source.next_trips(today - one_day, today + one_day)
             store = self.config.passed_stops
             stored = store.load(today - one_day, today) if store is not None else {}
+            stored_last_stops = store.used_last_stops(today - one_day, today) if store is not None else {}
         except Exception:
             if self.predictor is None:
                 raise
@@ -252,7 +278,9 @@ class FeedState:
         self.passed = {key: stops for key, stops in self.passed.items() if key[0] >= today - one_day}
         for key, stops in stored.items():
             self.passed[key] = {**stops, **self.passed.get(key, {})}
-        self.predictor = Predictor(chains, self.config.timezone)
+        measured_last_stops = {key: stop for key, stop in self.used_last_stops.items() if key[0] >= today - one_day}
+        self.used_last_stops = stored_last_stops | measured_last_stops
+        self.predictor = Predictor(chains, self.config.timezone, next_trips, self.config.last_stop_choices)
         self.index_version = version
         logger.info("Loaded the depot trips' chains %s (%d chains)", version[0], len(chains))
 

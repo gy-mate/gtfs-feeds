@@ -1,4 +1,5 @@
 import datetime
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -19,7 +20,7 @@ from depot_trips_gtfs.bkv.schedule import ChainOnService, RegularTripLink, RunTr
 from depot_trips_gtfs.bkv.sheet import Chain, SheetRow
 from depot_trips_gtfs.database import FeedShape, alembic_config, upgrade
 from depot_trips_gtfs.gtfs import ShapePoint, Stop, TramFeed, Trip
-from depot_trips_gtfs.realtime.predict import PassedStop
+from depot_trips_gtfs.realtime.predict import NextTrip, PassedStop
 from depot_trips_gtfs.shapes import Course, Shape
 
 NOW = datetime.datetime(2026, 12, 8, 18, 51, tzinfo=datetime.UTC)
@@ -69,6 +70,7 @@ FEED = TramFeed(
     trip_stops={},
     service_dates={},
 )
+WINDOW_START = datetime.date(2026, 11, 1)
 SEQUENCE: tuple[str, ...] = ("007967", "091817")
 SHAPES = {
     Course(SEQUENCE): Shape(
@@ -266,6 +268,52 @@ def test_passed_stops_outlive_the_process_and_keep_their_first_time(postgres_eng
     store.record([PassedStop(day, "RUN", 0, later)])
 
     assert store.load(day, day) == {(day, "RUN"): {0: first, 1: later}}
+
+
+def test_the_last_stop_really_used_is_kept_once_it_is_known(postgres_engine: Engine) -> None:
+    upgrade(postgres_engine)
+    store = DatabasePassedStops(postgres_engine)
+    day = datetime.date(2026, 12, 12)
+    first, later = 1_797_056_000, 1_797_056_090
+
+    store.record([PassedStop(day, "RUN", 7, first)])
+    assert store.used_last_stops(day, day) == {}
+
+    store.record([PassedStop(day, "RUN", 7, later, "F00568")])
+    store.record([PassedStop(day, "RUN", 7, later, "082201"), PassedStop(day, "RUN", 6, first)])
+
+    assert store.used_last_stops(day, day) == {(day, "RUN"): "F00568"}
+    assert store.load(day, day) == {(day, "RUN"): {6: first, 7: first}}
+
+
+def test_next_trips_belong_to_their_day(postgres_engine: Engine) -> None:
+    day, other_day = datetime.date(2026, 12, 12), datetime.date(2026, 12, 13)
+    trip = NextTrip("D2632248", "D2632291", 7 * 3600 + 14 * 60)
+    store = loaded(postgres_engine, replace(pull_out(day), next_trips=[trip]), pull_out(other_day))
+    source = DatabaseChainSource(postgres_engine)
+
+    assert source.next_trips(day, other_day) == {day: [trip]}
+
+    # A day built again brings its own.
+    later = replace(trip, departure_seconds=trip.departure_seconds + 60)
+    store.load(
+        [replace(pull_out(day), next_trips=[later])], FEED, STOPS, SHAPES, BKK, "2895.20261209", WINDOW_START, NOW
+    )
+
+    assert source.next_trips(day, other_day) == {day: [later]}
+
+
+def test_the_last_stops_migration_goes_back_and_forth(postgres_engine: Engine) -> None:
+    day = datetime.date(2026, 12, 12)
+    upgrade(postgres_engine)
+    store = DatabasePassedStops(postgres_engine)
+    store.record([PassedStop(day, "RUN", 7, 1_797_056_000, "F00568")])
+
+    migrate(postgres_engine, command.downgrade, "0009")
+    upgrade(postgres_engine)
+
+    assert store.load(day, day) == {(day, "RUN"): {7: 1_797_056_000}}
+    assert store.used_last_stops(day, day) == {}
 
 
 def test_passed_stops_of_old_days_are_forgotten(postgres_engine: Engine) -> None:

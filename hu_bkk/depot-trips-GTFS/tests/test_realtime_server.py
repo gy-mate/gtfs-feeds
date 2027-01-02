@@ -9,7 +9,7 @@ import pytest
 from google.transit import gtfs_realtime_pb2
 
 from depot_trips_gtfs.realtime import server
-from depot_trips_gtfs.realtime.predict import IndexChain, PassedStop
+from depot_trips_gtfs.realtime.predict import IndexChain, NextTrip, PassedStop
 from depot_trips_gtfs.realtime.server import STALE_AFTER_SECONDS, FeedState, RealtimeConfig
 
 
@@ -29,6 +29,9 @@ class Source:
         self.loads.append((first, last))
 
         return []
+
+    def next_trips(self, first: datetime.date, last: datetime.date) -> dict[datetime.date, list[NextTrip]]:
+        return {first: [NextTrip("ARRIVING", "NEXT", 7 * 3600)]}
 
 
 def state_of(source: Source) -> FeedState:
@@ -70,12 +73,16 @@ def test_without_chains_a_failing_source_is_an_error() -> None:
 
 
 class Store:
-    def __init__(self, stored: dict) -> None:
+    def __init__(self, stored: dict, last_stops: dict | None = None) -> None:
         self.stored = stored
+        self.last_stops = last_stops or {}
         self.recorded: list[PassedStop] = []
 
     def load(self, first: datetime.date, last: datetime.date) -> dict:
         return self.stored
+
+    def used_last_stops(self, first: datetime.date, last: datetime.date) -> dict:
+        return self.last_stops
 
     def record(self, stops) -> None:
         self.recorded += stops
@@ -95,6 +102,19 @@ def test_passed_stops_from_the_store_join_those_measured_here_whose_times_stand(
 
     assert state.passed == {(day, "RUN"): {0: 100, 1: 150, 2: 300}}
     assert store.recorded == [PassedStop(day, "RUN", 2, 300)]
+
+
+def test_last_stops_from_the_store_join_those_seen_here_and_old_days_go() -> None:
+    day = datetime.datetime.now(ZoneInfo("Europe/Budapest")).date()
+    store = Store({}, {(day, "STORED"): "F00568", (day, "BOTH"): "082201"})
+    state = FeedState(
+        RealtimeConfig("http://tu", "http://vp", Source(), ("/feed",), "Europe/Budapest", passed_stops=store)
+    )
+    state.used_last_stops = {(day, "BOTH"): "F00568", (day - datetime.timedelta(days=2), "OLD"): "F00568"}
+
+    state._reload_index_if_changed()
+
+    assert state.used_last_stops == {(day, "STORED"): "F00568", (day, "BOTH"): "F00568"}
 
 
 def feeds(failing: set[str]) -> httpx.AsyncClient:

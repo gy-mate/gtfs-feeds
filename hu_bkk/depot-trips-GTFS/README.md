@@ -78,6 +78,20 @@ passed stops with those times (uncertainty 0) before its predicted ones, and a r
 passed stays in the feed for 4 hours with its passed stops only, as BKK's feed keeps finished trips (for about an
 hour). The passed stops are kept in the `gtfs_realtime` schema, so restarts and deploys keep them.
 
+At Bécsi út / Vörösvári út, the pull-outs of lines 17 and 41 from the east take the *kiskör*, the short way to stop
+082201, or, while another tram occupies that, the *nagykör*, the long way round to F00568. The feed chooses between
+them every 5 s:
+1. Before the pull-out arrives, its last stop changes to F00568 while another tram stands on 082201's track and leaves
+   only after the pull-out's arrival, or still stands there when the pull-out is due. When that tram leaves is known as
+   soon as it arrives: BKK's Schedule feed gives the next trip of its block, which the build stores in
+   `gtfs_schedule.next_trips`, and BKK's TripUpdates when that trip is expected to start. After its block's last trip,
+   the tram leaves on its pull-in.
+2. Once BKK names the pull-out's own tram, the last stop is the one it stands at, and stays so.
+
+The update gives the changed stop as `assigned_stop_id`. Without a predicted time, it holds only that stop, marked
+`NO_DATA`. Trams still on their way to the terminus don't count, as nothing tells which track they will take, and
+neither do those that had no trip yet, one of which may be the pull-out's own.
+
 ### How the sheets are requested
 
 BKV sends its depot runs in answer to requests under the freedom-of-information act (Infotv.), so
@@ -372,7 +386,7 @@ psql "postgresql://$POSTGRES_USER@$TF_VAR_hostname:5432/$POSTGRES_DB"
 It holds four schemas:
 - `gtfs_schedule`: the depot feed, one service day at a time, and the views the zip and the realtime feed are made
   from;
-- `gtfs_realtime`: when the realtime feed's vehicles passed their runs' stops. The
+- `gtfs_realtime`: when the realtime feed's vehicles passed their runs' stops, and which last stop they used. The
   `depot-trips-gtfs-prune-passed-stops` CronJob deletes those of service days more than two days old every night at
   03:23, after the backup; the realtime server uses yesterday's and today's;
 - `mail`: the FOI requests and the mail they received;

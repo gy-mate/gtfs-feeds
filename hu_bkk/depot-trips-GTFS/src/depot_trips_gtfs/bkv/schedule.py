@@ -1,6 +1,7 @@
 """Turns the sheet's depot runs into trips on the BKK services that run the sheet's timetable variant, or, where BKK's
 feed has no such service, on the services of their line that run on the sheet's day."""
 
+import itertools
 import logging
 import re
 from collections import defaultdict
@@ -10,6 +11,7 @@ from depot_trips_gtfs.bkv.depots import PublishingRules
 from depot_trips_gtfs.bkv.sheet import Activity, Chain, DepotSheet, SheetRow
 from depot_trips_gtfs.gtfs import TramFeed, Trip
 from depot_trips_gtfs.paths import PathFinder, Resolution, RunEnds, TramNetwork, UnknownStopError
+from depot_trips_gtfs.realtime.predict import NextTrip
 from depot_trips_gtfs.shapes import Course
 
 logger = logging.getLogger(__name__)
@@ -204,6 +206,24 @@ def chains_on_services(
     _log_variants_without_services(sheet, services_by_route_variant, set(days_services_by_line))
 
     return instances
+
+
+def next_trips(feed: TramFeed, running: set[str], stop_ids: set[str]) -> list[NextTrip]:
+    """What the trams go on with after their trips to one of the stops: the next trip of the same block, on the services
+    in `running`. A block's last trip has none."""
+    trips_by_block = defaultdict(list)
+    for trip in feed.trips.values():
+        block = trip.block_parts
+        if block is not None and trip.service_id in running and trip.trip_id in feed.trip_stops:
+            timetable, line, vehicle_number, sequence = block
+            trips_by_block[(trip.service_id, timetable, line, vehicle_number)].append((sequence, trip.trip_id))
+
+    return [
+        NextTrip(trip_id, next_trip_id, feed.trip_stops[next_trip_id].departures[0])
+        for trips in trips_by_block.values()
+        for (_, trip_id), (_, next_trip_id) in itertools.pairwise(sorted(trips))
+        if feed.trip_stops[trip_id].stop_ids[-1] in stop_ids
+    ]
 
 
 def _service_of_the_run(chain: Chain, links: dict[str, RegularTripLink | None]) -> str:

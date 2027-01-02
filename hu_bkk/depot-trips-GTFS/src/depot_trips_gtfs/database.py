@@ -266,6 +266,22 @@ class FeedTripStop(Base):
     shape_dist_traveled: Mapped[decimal.Decimal | None] = mapped_column(Numeric(10, 1))
 
 
+class FeedNextTrip(Base):
+    """What a tram goes on with after a trip of BKK's to a terminus where runs' last stop is chosen live
+    (bkv.last_stops): the next trip of its block."""
+
+    __tablename__ = "next_trips"
+    __table_args__ = {"schema": GTFS_SCHEMA}
+
+    service_date: Mapped[datetime.date] = mapped_column(
+        ForeignKey(f"{GTFS_SCHEMA}.built_days.service_date", ondelete="CASCADE"), primary_key=True
+    )
+    # Both are BKK's trip IDs.
+    trip_id: Mapped[str] = mapped_column(primary_key=True)
+    next_trip_id: Mapped[str]
+    departure_seconds: Mapped[int]
+
+
 class FeedExport(Base):
     """A zip written from the tables and uploaded, one row each time it came out different."""
 
@@ -290,6 +306,8 @@ class RealtimePassedStop(Base):
     # The stop's index among all of the trip's stops, those passengers can't use included.
     stop_index: Mapped[int] = mapped_column(primary_key=True)
     passed_at: Mapped[datetime.datetime]
+    # For a last stop chosen live, the stop the vehicle really stood at, once known.
+    used_stop_id: Mapped[str | None]
 
 
 def engine_from_environment() -> Engine | None:

@@ -21,6 +21,7 @@ from depot_trips_gtfs.database import (
     FeedAgency,
     FeedChain,
     FeedExport,
+    FeedNextTrip,
     FeedRoute,
     FeedShape,
     FeedShapePoint,
@@ -31,7 +32,7 @@ from depot_trips_gtfs.database import (
     session_factory,
 )
 from depot_trips_gtfs.gtfs import Stop, TramFeed
-from depot_trips_gtfs.realtime.predict import IndexChain, IndexLink, IndexStop, IndexTrip, PassedStop
+from depot_trips_gtfs.realtime.predict import IndexChain, IndexLink, IndexStop, IndexTrip, NextTrip, PassedStop
 from depot_trips_gtfs.shapes import Course, Shape
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,8 @@ class ProcessedDay:
     chains: list[ChainOnService]
     # What isn't settled about its passenger runs' paths.
     open_paths: list[OpenPath] = field(default_factory=list)
+    # What the trams go on with after BKK's trips to the termini where runs' last stop is chosen live.
+    next_trips: list[NextTrip] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -238,6 +241,18 @@ class DatabaseChainSource:
 
         return chains_from_rows(row._mapping for row in rows)
 
+    def next_trips(self, first: datetime.date, last: datetime.date) -> dict[datetime.date, list[NextTrip]]:
+        """What the trams go on with after BKK's trips to the termini whose last stop is chosen live."""
+        query = select(FeedNextTrip).where(FeedNextTrip.service_date.between(first, last))
+        trips: dict[datetime.date, list[NextTrip]] = {}
+        with session_factory(self.engine)() as session:
+            for row in session.scalars(query):
+                trips.setdefault(row.service_date, []).append(
+                    NextTrip(row.trip_id, row.next_trip_id, row.departure_seconds)
+                )
+
+        return trips
+
 
 class DatabasePassedStops:
     """When the depot runs' vehicles passed their stops, kept in the gtfs_realtime schema across restarts."""
@@ -255,8 +270,17 @@ class DatabasePassedStops:
 
         return passed
 
+    def used_last_stops(self, first: datetime.date, last: datetime.date) -> dict[tuple[datetime.date, str], str]:
+        """The stops the runs whose last stop is chosen live really ended at: (day, trip_id) → stop_id."""
+        query = select(
+            RealtimePassedStop.service_date, RealtimePassedStop.trip_id, RealtimePassedStop.used_stop_id
+        ).where(RealtimePassedStop.service_date.between(first, last), RealtimePassedStop.used_stop_id.is_not(None))
+        with self.engine.connect() as connection:
+            return {(row.service_date, row.trip_id): row.used_stop_id for row in connection.execute(query)}
+
     def record(self, stops: Sequence[PassedStop]) -> None:
-        """Keeps the stops' first measurement: a stop recorded already keeps its time."""
+        """Keeps the stops' first measurement: a stop recorded already keeps its time, and the stop really used, which
+        may become known later."""
         if not stops:
             return
 
@@ -266,11 +290,20 @@ class DatabasePassedStops:
                 "trip_id": stop.trip_id,
                 "stop_index": stop.stop_index,
                 "passed_at": datetime.datetime.fromtimestamp(stop.passed_at, datetime.UTC),
+                "used_stop_id": stop.used_stop_id,
             }
             for stop in stops
         ]
+        statement = upsert(RealtimePassedStop).values(rows)
+        newly_used = statement.excluded.used_stop_id
         with self.engine.begin() as connection:
-            connection.execute(upsert(RealtimePassedStop).values(rows).on_conflict_do_nothing())
+            connection.execute(
+                statement.on_conflict_do_update(
+                    index_elements=["service_date", "trip_id", "stop_index"],
+                    set_={"used_stop_id": newly_used},
+                    where=and_(RealtimePassedStop.used_stop_id.is_(None), newly_used.is_not(None)),
+                )
+            )
 
     def prune(self, before: datetime.date) -> int:
         """Deletes the service days before `before`; how many passed stops went."""
@@ -436,7 +469,22 @@ def _insert_day(
             )
             stop_rows.extend(_trip_stop_rows(service_date, trip, shape))
 
-    for model, rows in ((FeedChain, chain_rows), (FeedTrip, trip_rows), (FeedTripStop, stop_rows)):
+    next_trip_rows = [
+        {
+            "service_date": service_date,
+            "trip_id": trip.trip_id,
+            "next_trip_id": trip.next_trip_id,
+            "departure_seconds": trip.departure_seconds,
+        }
+        for trip in day.next_trips
+    ]
+
+    for model, rows in (
+        (FeedChain, chain_rows),
+        (FeedTrip, trip_rows),
+        (FeedTripStop, stop_rows),
+        (FeedNextTrip, next_trip_rows),
+    ):
         if rows:
             connection.execute(insert(model), rows)
 
