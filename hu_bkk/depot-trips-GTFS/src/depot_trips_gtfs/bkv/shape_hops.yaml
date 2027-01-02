@@ -61,6 +61,19 @@
   chosen: 2027-01-01T20:30:52+01:00
   via:
   - element: way/95275874
+- note: 'V06: line 4/6 pull-ins Boráros tér H → Mester utca / Ferenc körút, on lines 4 and 6''s own track; F01379 is nearer
+    line 51''s beside it.'
+  from: F01374
+  to: F01379
+  chosen: 2027-01-02T01:18:30+01:00
+  via:
+  - element: way/1489253613
+- note: 'V06: line 4/6 pull-ins Mester utca / Ferenc körút → Bokréta utca, on along the same track.'
+  from: F01379
+  to: F01382
+  chosen: 2027-01-02T01:18:30+01:00
+  via:
+  - element: way/325777025
 - note: 'Straight-line hops H01: Széll Kálmán tér M → Nyúl utca, along the tracks all 26 recorded depot moves ran.'
   from: F02476
   to: F00425
