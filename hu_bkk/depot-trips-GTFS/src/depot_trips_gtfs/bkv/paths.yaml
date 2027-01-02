@@ -816,12 +816,45 @@
     - "F01461" # Határ út M
     - "044127" # Száva kocsiszín
 
-# Bosnyák tér → Száva kocsiszín: from F02832, where the regular trip ends, along line 3 to its Nagykőrösi út /
+# Line 3's Bosnyák tér → Száva kocsiszín: from F02832, where the regular trip ends, along line 3 to its Nagykőrösi út /
 # Határ út loop, as above (December audit, S6).
 - from: "002114"
   to: "003113"
+  length: 11208
   stops:
     - "F02832" # Bosnyák tér
+    - "F02814" # Szugló utca / Nagy Lajos király útja
+    - "F02796" # Egressy tér
+    - "F02971" # Jeszenák János utca
+    - "F02748" # Pongrátz Gergely tér
+    - "F02968" # Tihamér utca
+    - "008222" # Örs vezér tere M+H
+    - "008383" # Örs vezér tere M+H
+    - "F01862" # Fehér úti ipari park
+    - "008752" # Kincsem lakópark
+    - "F01623" # Élessarok
+    - "F01827" # Szent László Gimnázium
+    - "F01649" # Szent László tér
+    - "F01645" # Kőbánya alsó vasútállomás
+    - "F01575" # Kocsis Sándor Sportközpont
+    - "F01535" # Fertő utca / Bihari utca
+    - "F01531" # Balkán utca
+    - "F01491" # Ecseri út M
+    - "F01484" # Közterületfenntartó Zrt.
+    - "F01525" # Csengettyű utca
+    - "F01367" # Epreserdő utca
+    - "009632" # Nagykőrösi út / Határ út
+    - "F01457" # Mészáros Lőrinc utca
+    - "F01461" # Határ út M
+    - "044127" # Száva kocsiszín
+
+# Line 62A's (your pick V05): its trips from F02966 stop at F02831, and go on as the pull-in from there without calling
+# at F02832. The sheet's 65 m more than line 3's are the way between the two.
+- from: "002114"
+  to: "003113"
+  length: 11273
+  stops:
+    - "F02831" # Bosnyák tér
     - "F02814" # Szugló utca / Nagy Lajos király útja
     - "F02796" # Egressy tér
     - "F02971" # Jeszenák János utca
@@ -1948,7 +1981,7 @@
     - "F02585" # Béke tér
     - "F02597" # Lehel utca / Róbert Károly körút
 
-# Bécsi út / Vörösvári út from and to the east (your picks V01, V02 and V04, by the recordings of 10–15 December). The
+# Bécsi út / Vörösvári út from and to the east (your picks V01–V04, by the recordings of 10–15 December). The
 # trams never reach F00569, line 1's stop on Vörösvári út.
 # Line 17 pull-outs: 10 of 11 waited at 082201, and left from there for the regular trip.
 - from: "003112"
@@ -1962,6 +1995,20 @@
     - "F02553" # Fiastyúk utca
     - "F02674" # Frangepán utca
     - "F02585" # Béke tér
+    - "F02597" # Lehel utca / Róbert Károly körút
+    - "F02642" # Honvédkórház
+    - "F02578" # Göncz Árpád városközpont M
+    - "F02527" # Népfürdő utca / Árpád híd
+    - "F00626" # Szentlélek tér H
+    - "F00614" # Flórián tér
+    - "F00586" # Óbudai rendelőintézet
+    - "082201" # Bécsi út / Vörösvári út
+
+# Line 41 pull-outs (your pick V03): 082201, as line 17's. Where another tram stands there, they go on to F00568.
+- from: "F02597"
+  to: "003070"
+  length: 4589
+  stops:
     - "F02597" # Lehel utca / Róbert Károly körút
     - "F02642" # Honvédkórház
     - "F02578" # Göncz Árpád városközpont M

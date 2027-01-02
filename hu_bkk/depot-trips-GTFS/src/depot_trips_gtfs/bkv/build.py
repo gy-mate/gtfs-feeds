@@ -71,7 +71,8 @@ ROLLING_PAST_DAYS = 30
 #     Száva's pull-outs pass 008377 without F01452.
 # 13: runs leave out platforms the trams don't pass (F01454 from 009632), and end on the track of their regular trip;
 #     line 4/6 pull-outs run by the siding at Magdolna utca to F01297, line 1's pull-ins from Etele út start at 066459,
-#     and runs from and to Bécsi út / Vörösvári út by Árpád híd use the stops where the trams wait.
+#     runs from and to Bécsi út / Vörösvári út by Árpád híd use the stops where the trams wait, and line 62A's pull-in
+#     to Száva kocsiszín starts at F02831.
 BUILD_VERSION = 13
 SHEET_SUFFIX = ".xlsx"
 
